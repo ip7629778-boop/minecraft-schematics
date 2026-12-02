@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " A ",
+    "ICI",
+    " I "
+  ],
+  "key": {
+    "A": "minecraft:amethyst_shard",
+    "I": "minecraft:iron_ingot",
+    "C": "minecraft:chain"
+  },
+  "result": {
+    "id": "paleshadow:ward_lock",
+    "count": 2
+  }
+}

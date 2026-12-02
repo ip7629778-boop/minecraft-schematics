@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "IRI",
+    "GCG",
+    "ITI"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "R": "minecraft:redstone",
+    "G": "minecraft:glow_ink_sac",
+    "C": "minecraft:chest",
+    "T": "minecraft:tripwire_hook"
+  },
+  "result": {
+    "id": "paleshadow:decoy_chest",
+    "count": 1
+  }
+}

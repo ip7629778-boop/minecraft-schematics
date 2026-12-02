@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "OSO",
+    "AMA",
+    "OSO"
+  ],
+  "key": {
+    "O": "minecraft:obsidian",
+    "S": "minecraft:soul_lantern",
+    "A": "minecraft:amethyst_shard",
+    "M": "paleshadow:pale_mask"
+  },
+  "result": {
+    "id": "paleshadow:banishment_seal",
+    "count": 1
+  }
+}

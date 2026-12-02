@@ -90,7 +90,12 @@ export default function ReleaseLedger() {
                       <td className="mono">{row.date}</td>
                       <td className="mono">{row.sha256}</td>
                       <td>
-                        <a href={row.downloadUrl} target="_blank" rel="noopener noreferrer">
+                        <a
+                          href={row.downloadUrl}
+                          download={row.downloadUrl.endsWith('.jar') ? '' : undefined}
+                          target={row.downloadUrl.endsWith('.jar') ? undefined : '_blank'}
+                          rel={row.downloadUrl.endsWith('.jar') ? undefined : 'noopener noreferrer'}
+                        >
                           Download JAR
                         </a>
                       </td>

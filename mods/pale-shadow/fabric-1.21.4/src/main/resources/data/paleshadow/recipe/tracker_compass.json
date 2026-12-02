@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    "minecraft:compass",
+    "paleshadow:calling_card"
+  ],
+  "result": {
+    "id": "paleshadow:tracker_compass",
+    "count": 1
+  }
+}

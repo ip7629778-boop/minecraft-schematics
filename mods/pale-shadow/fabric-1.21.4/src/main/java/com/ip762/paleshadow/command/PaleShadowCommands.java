@@ -1,0 +1,113 @@
+package com.ip762.paleshadow.command;
+
+import com.ip762.paleshadow.director.RivalDirector;
+import com.ip762.paleshadow.state.PaleRivalState;
+import com.ip762.paleshadow.world.EnclaveBuilder;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+
+import java.util.List;
+
+/**
+ * Operator / playtest commands for inspecting and testing Pale Shadow systems immediately.
+ */
+public final class PaleShadowCommands {
+    private PaleShadowCommands() {
+    }
+
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        dispatcher.register(Commands.literal("paleshadow")
+                .requires(src -> src.hasPermission(2))
+                .then(Commands.literal("status").executes(ctx -> showStatus(ctx.getSource())))
+                .then(Commands.literal("stalk").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    ServerLevel level = player.serverLevel();
+                    PaleRivalState state = PaleRivalState.get(level);
+                    boolean ok = RivalDirector.triggerStalkingEncounter(level, state, player);
+                    ctx.getSource().sendSuccess(() -> Component.literal(
+                            ok ? "Spawned a Pale Shadow stalker on a nearby ridge." : "Could not find a loaded vantage point nearby."
+                    ), false);
+                    return ok ? 1 : 0;
+                }))
+                .then(Commands.literal("heist").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    ServerLevel level = player.serverLevel();
+                    PaleRivalState state = PaleRivalState.get(level);
+                    boolean ok = RivalDirector.triggerHeist(level, state, player.blockPosition());
+                    ctx.getSource().sendSuccess(() -> Component.literal(
+                            ok ? "Dispatched a stealth heist against a nearby chest." : "No non-empty chest or decoy found within 22 blocks."
+                    ), false);
+                    return ok ? 1 : 0;
+                }))
+                .then(Commands.literal("ambush").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    ServerLevel level = player.serverLevel();
+                    PaleRivalState state = PaleRivalState.get(level);
+                    boolean ok = RivalDirector.triggerAmbush(level, state, player);
+                    ctx.getSource().sendSuccess(() -> Component.literal(
+                            ok ? "Triggered a Pale Rival PvP ambush!" : "Could not find an ambush spawn nearby."
+                    ), false);
+                    return ok ? 1 : 0;
+                }))
+                .then(Commands.literal("enclave")
+                        .executes(ctx -> buildEnclaveCommand(ctx.getSource(), 0))
+                        .then(Commands.argument("tier", IntegerArgumentType.integer(1, 3))
+                                .executes(ctx -> buildEnclaveCommand(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "tier")))))
+                .then(Commands.literal("banish").executes(ctx -> {
+                    ServerLevel level = ctx.getSource().getLevel();
+                    PaleRivalState.get(level).banishPermanently();
+                    ctx.getSource().sendSuccess(() -> Component.literal("Pale Shadow permanently banished in this world."), true);
+                    return 1;
+                }))
+                .then(Commands.literal("reset").executes(ctx -> {
+                    ServerLevel level = ctx.getSource().getLevel();
+                    PaleRivalState state = PaleRivalState.get(level);
+                    state.resetWorldRival(level.random);
+                    ctx.getSource().sendSuccess(() -> Component.literal("Reset Pale Shadow — new Rival: " + state.getRivalName()), true);
+                    return 1;
+                }))
+        );
+    }
+
+    private static int buildEnclaveCommand(CommandSourceStack source, int requestedTier) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        ServerLevel level = player.serverLevel();
+        PaleRivalState state = PaleRivalState.get(level);
+        int tier = requestedTier > 0 ? requestedTier : Math.max(1, state.getTier());
+        BlockPos site = player.blockPosition().offset(56, 0, 0);
+        BlockPos built = EnclaveBuilder.buildEnclaveAt(level, state, site, tier);
+        source.sendSuccess(() -> Component.literal(
+                "Generated Tier " + tier + " Hollow Enclave dark village at " + built.toShortString()
+                        + " (Vault Sanctum at " + state.getVaultChestPos().toShortString() + ")"
+        ).withStyle(ChatFormatting.GOLD), true);
+        return 1;
+    }
+
+    private static int showStatus(CommandSourceStack source) {
+        ServerLevel level = source.getLevel();
+        PaleRivalState state = PaleRivalState.get(level);
+        List<String> adaptations = state.getCombatMemory().getActiveAdaptationNames();
+        String adaptText = adaptations.isEmpty() ? "None learned yet" : String.join(", ", adaptations);
+        String enclaveText = state.getEnclavePos() != null
+                ? state.getEnclavePos().toShortString() + " (Tier " + state.getBuiltEnclaveTier() + ")"
+                : "Not built yet";
+
+        source.sendSuccess(() -> Component.literal(
+                "=== Pale Shadow Status ===\n"
+                        + "Rival: " + state.getRivalName() + " (Gen " + state.getGeneration() + ", Tier " + state.getTier() + ")\n"
+                        + "Phase: " + state.getPhase().getDisplayName() + "\n"
+                        + "Heists: " + state.getSuccessfulHeists() + " | Defeats: " + state.getDefeats() + "\n"
+                        + "Stolen items queued in NBT: " + state.getStolenVault().size() + "\n"
+                        + "Hollow Enclave: " + enclaveText + "\n"
+                        + "Active Adaptations: " + adaptText
+        ).withStyle(ChatFormatting.GOLD), false);
+        return 1;
+    }
+}

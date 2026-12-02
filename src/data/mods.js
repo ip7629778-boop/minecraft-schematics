@@ -77,9 +77,35 @@ export const COMPAT_MATRIX = {
   },
 };
 
-export const MODS = [];
+export const MODS = [
+  {
+    id: 'pale-shadow',
+    name: 'Pale Shadow',
+    tagline:
+      'A persistent supernatural rival who stalks your world, raids your chests with real clues, adapts to your combat style, and commands a dark village.',
+    summary:
+      'Introduces four faction entities (Pale Rival, Shadow Scout, Night Pilferer, Enclave Warden), a world-persistent rival brain with adaptive PvP combat and stolen-loot vault persistence, procedural Tier 1–3 Hollow Enclave dark settlements, and craftable counterplay tools including Calling Cards, Attuned Tracker Compasses, Decoy Trap Chests, Chest Ward Locks, Ender Snares, and the Seal of Banishment.',
+    status: 'v1.0.0 Live',
+    loaders: ['Fabric'],
+    minecraftVersions: '1.21.4 (1.21.1 & 1.20.1 ports next)',
+    environment: 'Client + Server',
+    downloadUrl: './downloads/pale-shadow-1.0.0+1.21.4-fabric.jar',
+    repoUrl: `${STUDIO_REPO_URL}/tree/main/mods/pale-shadow`,
+  },
+];
 
-export const RELEASES = [];
+export const RELEASES = [
+  {
+    id: 'pale-shadow-1.0.0-fabric-1.21.4',
+    modName: 'Pale Shadow',
+    version: '1.0.0',
+    loader: 'Fabric',
+    minecraft: '1.21.4',
+    date: '2026-12-02',
+    sha256: 'F73DFDB592DB',
+    downloadUrl: './downloads/pale-shadow-1.0.0+1.21.4-fabric.jar',
+  },
+];
 
 export const ENGINEERING_STANDARDS = [
   {

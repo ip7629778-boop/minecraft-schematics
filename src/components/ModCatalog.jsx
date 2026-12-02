@@ -41,8 +41,9 @@ export default function ModCatalog() {
                       <a
                         className="btn btn--primary btn--compact"
                         href={mod.downloadUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        download={mod.downloadUrl.endsWith('.jar') ? '' : undefined}
+                        target={mod.downloadUrl.endsWith('.jar') ? undefined : '_blank'}
+                        rel={mod.downloadUrl.endsWith('.jar') ? undefined : 'noopener noreferrer'}
                       >
                         <span>Download latest JAR</span>
                         <IconArrowUpRight />
