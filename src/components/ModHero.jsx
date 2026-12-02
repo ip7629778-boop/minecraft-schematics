@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import { COMPAT_MATRIX, STUDIO_REPO_URL } from '../data/mods';
-import { IconArrowUpRight } from './Icons';
+import { COMPAT_MATRIX } from '../data/mods';
 
 const VERSIONS = Object.keys(COMPAT_MATRIX);
 
-export default function ModHero() {
+export default function ModHero({ onNavigate }) {
   const [selectedVersion, setSelectedVersion] = useState(VERSIONS[0]);
   const spec = COMPAT_MATRIX[selectedVersion];
 
@@ -20,17 +19,25 @@ export default function ModHero() {
             servers. Direct open-source JARs, verified SHA-256 hashes, and zero ad-link wrappers.
           </p>
           <div className="hero__actions">
-            <a className="btn btn--primary" href="#downloads">
+            <a
+              className="btn btn--primary"
+              href="#/downloads"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('downloads');
+              }}
+            >
               Browse downloads
             </a>
             <a
               className="btn btn--secondary"
-              href={STUDIO_REPO_URL}
-              target="_blank"
-              rel="noopener noreferrer"
+              href="#/mods"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('mods');
+              }}
             >
-              <span>View GitHub source</span>
-              <IconArrowUpRight />
+              Explore mods
             </a>
           </div>
 

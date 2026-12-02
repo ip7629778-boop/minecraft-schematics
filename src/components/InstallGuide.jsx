@@ -27,7 +27,7 @@ export default function InstallGuide() {
     <section id="install" className="band band--elevated" aria-labelledby="install-heading">
       <div className="container">
         <div className="section-head">
-          <h2 id="install-heading">Installation &amp; Modpack Guide</h2>
+          <h1 id="install-heading" className="page-title">Installation &amp; Modpack Guide</h1>
           <p className="section-head__body">
             Standard drop-in installation for Minecraft clients and dedicated servers. Pick your
             loader and operating system below for exact requirements and folder paths.

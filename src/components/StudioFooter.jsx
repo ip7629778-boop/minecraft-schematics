@@ -2,7 +2,14 @@ import React from 'react';
 import { STUDIO_REPO_URL, STUDIO_RELEASES_URL, STUDIO_ISSUES_URL } from '../data/mods';
 import { IconArrowUpRight } from './Icons';
 
-export default function StudioFooter() {
+const FOOTER_VIEWS = [
+  { id: 'home', label: 'Overview & Matrix', href: '#/' },
+  { id: 'mods', label: 'Flagship Mods', href: '#/mods' },
+  { id: 'downloads', label: 'Release Ledger', href: '#/downloads' },
+  { id: 'install', label: 'Installation Guide', href: '#/install' },
+];
+
+export default function StudioFooter({ onNavigate }) {
   return (
     <footer className="studio-footer">
       <div className="container">
@@ -16,20 +23,21 @@ export default function StudioFooter() {
           </div>
 
           <div>
-            <div className="studio-footer__label">Sections</div>
+            <div className="studio-footer__label">Categories</div>
             <ul className="studio-footer__list">
-              <li>
-                <a href="#top">Compatibility Matrix</a>
-              </li>
-              <li>
-                <a href="#mods">Flagship Mods</a>
-              </li>
-              <li>
-                <a href="#downloads">Release Ledger</a>
-              </li>
-              <li>
-                <a href="#install">Installation Guide</a>
-              </li>
+              {FOOTER_VIEWS.map((item) => (
+                <li key={item.id}>
+                  <a
+                    href={item.href}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onNavigate(item.id);
+                    }}
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))}
             </ul>
           </div>
 
@@ -75,7 +83,10 @@ export default function StudioFooter() {
 
         <div className="studio-footer__bottom">
           <span>ip762 Mods · MIT License</span>
-          <span>Not an official Minecraft product · Not approved by or associated with Mojang or Microsoft</span>
+          <span>
+            Not an official Minecraft product · Not approved by or associated with Mojang or
+            Microsoft
+          </span>
         </div>
       </div>
     </footer>

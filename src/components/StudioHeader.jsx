@@ -3,12 +3,13 @@ import { StudioMark, IconArrowUpRight, IconMenu } from './Icons';
 import { STUDIO_REPO_URL } from '../data/mods';
 
 const NAV_ITEMS = [
-  { label: 'Mods', href: '#mods' },
-  { label: 'Downloads', href: '#downloads' },
-  { label: 'Install', href: '#install' },
+  { id: 'home', label: 'Home', href: '#/' },
+  { id: 'mods', label: 'Mods', href: '#/mods' },
+  { id: 'downloads', label: 'Downloads', href: '#/downloads' },
+  { id: 'install', label: 'Install', href: '#/install' },
 ];
 
-export default function StudioHeader() {
+export default function StudioHeader({ currentView, onNavigate }) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -21,20 +22,40 @@ export default function StudioHeader() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const handleLinkClick = (event, viewId) => {
+    event.preventDefault();
+    setMenuOpen(false);
+    onNavigate(viewId);
+  };
+
   return (
     <header className="studio-header">
       <div className="container studio-header__inner">
-        <a className="studio-brand" href="#top" aria-label="ip762 Mods home">
+        <a
+          className="studio-brand"
+          href="#/"
+          aria-label="ip762 Mods home"
+          onClick={(e) => handleLinkClick(e, 'home')}
+        >
           <StudioMark className="studio-brand__mark" />
           <span>ip762 Mods</span>
         </a>
 
         <nav className="studio-nav" aria-label="Primary navigation">
-          {NAV_ITEMS.map((item) => (
-            <a key={item.href} className="studio-nav__link" href={item.href}>
-              {item.label}
-            </a>
-          ))}
+          {NAV_ITEMS.map((item) => {
+            const active = currentView === item.id;
+            return (
+              <a
+                key={item.id}
+                className={`studio-nav__link ${active ? 'is-current' : ''}`}
+                href={item.href}
+                aria-current={active ? 'page' : undefined}
+                onClick={(e) => handleLinkClick(e, item.id)}
+              >
+                {item.label}
+              </a>
+            );
+          })}
           <a
             className="studio-nav__link"
             href={STUDIO_REPO_URL}
@@ -64,16 +85,20 @@ export default function StudioHeader() {
         aria-label="Mobile navigation"
       >
         <div className="container mobile-drawer__list">
-          {NAV_ITEMS.map((item) => (
-            <a
-              key={item.href}
-              className="mobile-drawer__link"
-              href={item.href}
-              onClick={() => setMenuOpen(false)}
-            >
-              <span>{item.label}</span>
-            </a>
-          ))}
+          {NAV_ITEMS.map((item) => {
+            const active = currentView === item.id;
+            return (
+              <a
+                key={item.id}
+                className={`mobile-drawer__link ${active ? 'is-current' : ''}`}
+                href={item.href}
+                aria-current={active ? 'page' : undefined}
+                onClick={(e) => handleLinkClick(e, item.id)}
+              >
+                <span>{item.label}</span>
+              </a>
+            );
+          })}
           <a
             className="mobile-drawer__link"
             href={STUDIO_REPO_URL}

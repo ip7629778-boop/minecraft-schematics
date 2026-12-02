@@ -7,7 +7,7 @@ export default function ModCatalog() {
     <section id="mods" className="band band--elevated" aria-labelledby="mods-heading">
       <div className="container">
         <div className="section-head">
-          <h2 id="mods-heading">Flagship Mods</h2>
+          <h1 id="mods-heading" className="page-title">Flagship Mods</h1>
           <p className="section-head__body">
             Every project in this catalog is built as a standalone gameplay mod with full
             singleplayer and multiplayer support. New releases appear here automatically once

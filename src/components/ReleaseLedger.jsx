@@ -22,7 +22,7 @@ export default function ReleaseLedger() {
     <section id="downloads" className="band" aria-labelledby="downloads-heading">
       <div className="container">
         <div className="section-head">
-          <h2 id="downloads-heading">Downloads &amp; Release Ledger</h2>
+          <h1 id="downloads-heading" className="page-title">Downloads &amp; Release Ledger</h1>
           <p className="section-head__body">
             Filter compiled builds by mod loader and Minecraft version. Every published artifact
             links directly to GitHub Releases with its SHA-256 verification hash.
