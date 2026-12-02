@@ -47,6 +47,33 @@ public final class EnclaveBuilder {
         return buildEnclaveAt(level, state, center, desiredTier);
     }
 
+    /**
+     * When a player permanently moves very far away (>1500 blocks), drains any remaining
+     * items from the old Vault Sanctum chest back into PaleRivalState (zero lost or duplicated loot)
+     * and builds a fresh Hollow Enclave 460-780 blocks from the player's new home.
+     */
+    public static BlockPos relocateEnclaveNear(ServerLevel level, PaleRivalState state, BlockPos newBasePos) {
+        BlockPos oldVault = state.getVaultChestPos();
+        if (oldVault != null) {
+            level.getChunkAt(oldVault);
+            BlockEntity be = level.getBlockEntity(oldVault);
+            if (be instanceof Container chest) {
+                for (int i = 0; i < chest.getContainerSize(); i++) {
+                    ItemStack stack = chest.getItem(i);
+                    if (!stack.isEmpty()) {
+                        state.addStolenItem(stack.copy());
+                        chest.setItem(i, ItemStack.EMPTY);
+                    }
+                }
+                chest.setChanged();
+            }
+        }
+        state.clearEnclaveForRelocation();
+        int desiredTier = Math.max(1, Math.min(4, state.getTier()));
+        BlockPos newSite = pickSafeEnclaveSite(level, newBasePos, level.random);
+        return buildEnclaveAt(level, state, newSite, desiredTier);
+    }
+
     public static BlockPos buildEnclaveAt(ServerLevel level, PaleRivalState state, BlockPos rawCenter, int tier) {
         int clampedTier = Math.max(1, Math.min(4, tier));
         int groundY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, rawCenter.getX(), rawCenter.getZ());

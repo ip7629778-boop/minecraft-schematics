@@ -152,11 +152,18 @@ public final class HeistHelper {
         }
         if (candidates.isEmpty()) return false;
 
-        // Prioritize Decoy Chests if the player planted one at base!
+        // Prioritize Decoy Chests first, then chests closest to the player's current active base!
+        BlockPos activeBase = state.getBasePos();
         candidates.sort((a, b) -> {
-            boolean da = state.isDecoyChest(BlockPos.of(a));
-            boolean db = state.isDecoyChest(BlockPos.of(b));
-            return Boolean.compare(db, da);
+            BlockPos pa = BlockPos.of(a);
+            BlockPos pb = BlockPos.of(b);
+            boolean da = state.isDecoyChest(pa);
+            boolean db = state.isDecoyChest(pb);
+            if (da != db) return Boolean.compare(db, da);
+            if (activeBase != null) {
+                return Double.compare(pa.distSqr(activeBase), pb.distSqr(activeBase));
+            }
+            return 0;
         });
 
         for (long packed : candidates) {

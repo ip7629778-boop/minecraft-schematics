@@ -57,11 +57,29 @@ public final class RivalDirector {
         if (gameTime % 600L == 0 || state.getBasePos() == null) {
             BlockPos respawn = primary.getRespawnPosition();
             if (respawn != null) {
+                BlockPos prevBase = state.getBasePos();
+                if (prevBase == null || prevBase.distSqr(respawn) > 250.0 * 250.0) {
+                    state.pruneDistantBaseChests(respawn, 1200.0);
+                }
                 state.setBasePos(respawn);
             }
             HeistHelper.scanAndRememberBaseChests(level, state, primary.blockPosition(), 16);
             if (state.getBasePos() == null && !state.getKnownBaseChests().isEmpty()) {
                 state.setBasePos(BlockPos.of(state.getKnownBaseChests().iterator().next()));
+            }
+
+            // If the player permanently moved very far (>1500 blocks) from the old Enclave,
+            // pack up the Vault safely and relocate the Hollow Enclave near their new home!
+            BlockPos activeBase = state.getBasePos();
+            BlockPos oldEnclave = state.getEnclavePos();
+            if (activeBase != null && oldEnclave != null
+                    && activeBase.distSqr(oldEnclave) > 1500.0 * 1500.0
+                    && primary.blockPosition().distSqr(oldEnclave) > 1200.0 * 1200.0) {
+                EnclaveBuilder.relocateEnclaveNear(level, state, activeBase);
+                primary.sendSystemMessage(
+                        Component.literal("[Pale Shadow] You moved far away... yet pale smoke rises beyond your new horizon.")
+                                .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC)
+                );
             }
         }
 

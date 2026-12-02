@@ -196,6 +196,22 @@ public class PaleRivalState extends SavedData {
         }
     }
 
+    public void pruneDistantBaseChests(BlockPos newBase, double maxDist) {
+        double maxSq = maxDist * maxDist;
+        boolean removed = knownBaseChests.removeIf(packed -> BlockPos.of(packed).distSqr(newBase) > maxSq);
+        if (removed) {
+            setDirty();
+        }
+    }
+
+    public void clearEnclaveForRelocation() {
+        this.enclavePos = null;
+        this.vaultChestPos = null;
+        this.builtEnclaveTier = 0;
+        this.activeRivalUuid = null;
+        setDirty();
+    }
+
     public void addStolenItem(ItemStack stack) {
         if (stack.isEmpty()) return;
         ItemStack copy = stack.copy();
