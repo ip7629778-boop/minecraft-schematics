@@ -143,6 +143,9 @@ public final class EnclaveBuilder {
         // 6. Fortified Palisade Perimeter Wall with 4 Arched Gateways
         buildPalisade(level, center, radius, clampedTier >= 3);
 
+        // 7. Outer Compound Farmlands, Hay Yards & Soul-Lantern Scarecrows around the walls!
+        buildCompoundFarms(level, center, radius);
+
         state.setEnclavePos(center, stolenVaultChestPos, clampedTier);
         syncVaultContents(level, state);
         populateEnclaveInhabitants(level, state, center, radius, clampedTier);
@@ -356,24 +359,103 @@ public final class EnclaveBuilder {
         level.setBlockAndUpdate(origin.offset(2, 2, 2), Blocks.SOUL_LANTERN.defaultBlockState());
     }
 
+    /**
+     * Descendable Watchtower with a real walkable exterior staircase from ground y=0
+     * to the top deck (y=5) and an open parapet doorway so Bow Scouts are NEVER trapped
+     * and rush straight down to fight when the player invades the compound!
+     */
     private static void buildWatchtower(ServerLevel level, BlockPos base) {
+        // 4 sturdy corner logs up to roof y=8
         for (int y = 0; y <= 8; y++) {
             level.setBlockAndUpdate(base.offset(-1, y, -1), Blocks.DARK_OAK_LOG.defaultBlockState());
             level.setBlockAndUpdate(base.offset(1, y, -1), Blocks.DARK_OAK_LOG.defaultBlockState());
             level.setBlockAndUpdate(base.offset(-1, y, 1), Blocks.DARK_OAK_LOG.defaultBlockState());
             level.setBlockAndUpdate(base.offset(1, y, 1), Blocks.DARK_OAK_LOG.defaultBlockState());
         }
+        // Platform deck at y=5 with open staircase exit on South (dx=0, dz=1)
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                level.setBlockAndUpdate(base.offset(dx, 6, dz), Blocks.DARK_OAK_PLANKS.defaultBlockState());
-                if (Math.abs(dx) == 1 || Math.abs(dz) == 1) {
-                    level.setBlockAndUpdate(base.offset(dx, 7, dz), Blocks.DARK_OAK_FENCE.defaultBlockState());
+                level.setBlockAndUpdate(base.offset(dx, 5, dz), Blocks.DARK_OAK_PLANKS.defaultBlockState());
+                boolean isParapet = Math.abs(dx) == 1 || Math.abs(dz) == 1;
+                boolean isStairExit = (dx == 0 && dz == 1);
+                if (isParapet && !isStairExit) {
+                    level.setBlockAndUpdate(base.offset(dx, 6, dz), Blocks.DARK_OAK_FENCE.defaultBlockState());
+                } else if (isStairExit) {
+                    level.setBlockAndUpdate(base.offset(dx, 6, dz), Blocks.AIR.defaultBlockState());
+                    level.setBlockAndUpdate(base.offset(dx, 7, dz), Blocks.AIR.defaultBlockState());
                 }
-                level.setBlockAndUpdate(base.offset(dx, 9, dz), Blocks.DEEPSLATE_TILE_SLAB.defaultBlockState());
+                level.setBlockAndUpdate(base.offset(dx, 8, dz), Blocks.DEEPSLATE_TILE_SLAB.defaultBlockState());
             }
         }
-        level.setBlockAndUpdate(base.offset(0, 8, 0), Blocks.SOUL_LANTERN.defaultBlockState());
-        level.setBlockAndUpdate(base.offset(0, 7, -1), Blocks.BELL.defaultBlockState());
+        // Walkable exterior staircase descending South (dz = +2..+6, y = 4..0) — 100% pathfindable by mobs!
+        for (int step = 0; step < 5; step++) {
+            int y = 4 - step;
+            int dz = 2 + step;
+            // Solid support column underneath each step
+            for (int fillY = -1; fillY < y; fillY++) {
+                level.setBlockAndUpdate(base.offset(0, fillY, dz), Blocks.COBBLED_DEEPSLATE.defaultBlockState());
+            }
+            level.setBlockAndUpdate(base.offset(0, y, dz), Blocks.DARK_OAK_PLANKS.defaultBlockState());
+            // Clear headroom above steps
+            level.setBlockAndUpdate(base.offset(0, y + 1, dz), Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(base.offset(0, y + 2, dz), Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(base.offset(0, y + 3, dz), Blocks.AIR.defaultBlockState());
+        }
+        level.setBlockAndUpdate(base.offset(0, 7, 0), Blocks.SOUL_LANTERN.defaultBlockState());
+        level.setBlockAndUpdate(base.offset(0, 6, -1), Blocks.BELL.defaultBlockState());
+    }
+
+    /**
+     * Builds irrigated dark-compound farms & hay supply yards around the outer palisade
+     * so the Hollow Enclave feels like an active, lived-in rival settlement.
+     */
+    private static void buildCompoundFarms(ServerLevel level, BlockPos center, int radius) {
+        int farmDist = radius + 4;
+        buildSingleFarmPlot(level, center.offset(6, 0, -farmDist), Blocks.WHEAT.defaultBlockState());
+        buildSingleFarmPlot(level, center.offset(-12, 0, farmDist - 5), Blocks.CARROTS.defaultBlockState());
+        buildSingleFarmPlot(level, center.offset(farmDist - 2, 0, 5), Blocks.BEETROOTS.defaultBlockState());
+        buildSingleFarmPlot(level, center.offset(-farmDist - 4, 0, -10), Blocks.WHEAT.defaultBlockState());
+    }
+
+    private static void buildSingleFarmPlot(ServerLevel level, BlockPos origin, BlockState cropState) {
+        int baseY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, origin.getX() + 3, origin.getZ() + 3);
+        if (baseY < level.getMinY() + 6) return;
+        BlockPos start = new BlockPos(origin.getX(), baseY, origin.getZ());
+
+        for (int dx = 0; dx <= 6; dx++) {
+            for (int dz = 0; dz <= 6; dz++) {
+                boolean border = dx == 0 || dx == 6 || dz == 0 || dz == 6;
+                boolean gate = (dz == 0 && dx == 3) || (dz == 6 && dx == 3);
+                // Solid soil foundation
+                for (int down = 1; down <= 4; down++) {
+                    BlockPos below = start.offset(dx, -down, dz);
+                    if (level.getBlockState(below).isAir() || level.getBlockState(below).liquid()) {
+                        level.setBlockAndUpdate(below, Blocks.DIRT.defaultBlockState());
+                    }
+                }
+                for (int up = 0; up <= 4; up++) {
+                    level.setBlockAndUpdate(start.offset(dx, up, dz), Blocks.AIR.defaultBlockState());
+                }
+
+                if (border) {
+                    level.setBlockAndUpdate(start.offset(dx, -1, dz), Blocks.DARK_OAK_LOG.defaultBlockState());
+                    if (!gate) {
+                        level.setBlockAndUpdate(start.offset(dx, 0, dz), Blocks.DARK_OAK_FENCE.defaultBlockState());
+                    }
+                } else if (dx == 3) {
+                    // Central irrigation channel
+                    level.setBlockAndUpdate(start.offset(dx, -1, dz), Blocks.WATER.defaultBlockState());
+                } else {
+                    level.setBlockAndUpdate(start.offset(dx, -1, dz), Blocks.FARMLAND.defaultBlockState());
+                    level.setBlockAndUpdate(start.offset(dx, 0, dz), cropState);
+                }
+            }
+        }
+        // Hay bales, composter & soul-lantern post at farm edge
+        level.setBlockAndUpdate(start.offset(0, 1, 0), Blocks.SOUL_LANTERN.defaultBlockState());
+        level.setBlockAndUpdate(start.offset(6, 0, 1), Blocks.HAY_BLOCK.defaultBlockState());
+        level.setBlockAndUpdate(start.offset(6, 0, 2), Blocks.COMPOSTER.defaultBlockState());
+        level.setBlockAndUpdate(start.offset(1, 0, 5), Blocks.CARVED_PUMPKIN.defaultBlockState());
     }
 
     private static void placeLanternPost(ServerLevel level, BlockPos pos) {
@@ -445,16 +527,17 @@ public final class EnclaveBuilder {
     private static void populateEnclaveInhabitants(ServerLevel level, PaleRivalState state, BlockPos center, int radius, int tier) {
         int towerOff = radius - 6;
 
-        // 1. 4 Shadow Scouts on the corner watchtowers
-        spawnScout(level, center.offset(-towerOff, 7, -towerOff));
-        spawnScout(level, center.offset(towerOff, 7, -towerOff));
-        spawnScout(level, center.offset(-towerOff, 7, towerOff));
-        spawnScout(level, center.offset(towerOff, 7, towerOff));
+        // 1. 4 Bow Shadow Scouts on the corner watchtowers (deck is at y+6, stairs descend to ground!)
+        spawnScout(level, center.offset(-towerOff, 6, -towerOff), center, radius);
+        spawnScout(level, center.offset(towerOff, 6, -towerOff), center, radius);
+        spawnScout(level, center.offset(-towerOff, 6, towerOff), center, radius);
+        spawnScout(level, center.offset(towerOff, 6, towerOff), center, radius);
 
         // 2. 5 Pale Shadows total! (1 Named Rival Leader at Sanctum + 4 Pale Shadow Lieutenants patrolling avenues)
         PaleRivalEntity leader = ModEntities.PALE_RIVAL.create(level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE);
         if (leader != null) {
             leader.configureFromState(state, PaleRivalEntity.MODE_GUARDING_ENCLAVE, false);
+            leader.setEnclaveTerritory(center, radius);
             leader.moveTo(center.getX() + 0.5, center.getY(), center.getZ() + 4.5, 0f, 0f);
             level.addFreshEntity(leader);
             state.setActiveRivalUuid(leader.getUUID());
@@ -465,17 +548,19 @@ public final class EnclaveBuilder {
             PaleRivalEntity shadow = ModEntities.PALE_RIVAL.create(level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE);
             if (shadow != null) {
                 shadow.configureFromState(state, PaleRivalEntity.MODE_GUARDING_ENCLAVE, true);
+                shadow.setEnclaveTerritory(center, radius);
                 shadow.moveTo(center.getX() + off[0] + 0.5, center.getY(), center.getZ() + off[1] + 0.5, level.random.nextFloat() * 360f, 0f);
                 level.addFreshEntity(shadow);
             }
         }
 
-        // 3. Enclave Wardens guarding the 4 gateways
+        // 3. Enclave Wardens guarding the 4 gateways (territory PvP mode activates on compound breach!)
         int gateDist = radius - 4;
         int[][] gateSpots = {{0, -gateDist}, {0, gateDist}, {-gateDist, 0}, {gateDist, 0}};
         for (int[] g : gateSpots) {
             EnclaveWardenEntity warden = ModEntities.ENCLAVE_WARDEN.create(level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE);
             if (warden != null) {
+                warden.setEnclaveTerritory(center, radius);
                 warden.moveTo(center.getX() + g[0] + 0.5, center.getY(), center.getZ() + g[1] + 0.5, level.random.nextFloat() * 360f, 0f);
                 level.addFreshEntity(warden);
             }
@@ -492,10 +577,10 @@ public final class EnclaveBuilder {
         }
     }
 
-    private static void spawnScout(ServerLevel level, BlockPos pos) {
+    private static void spawnScout(ServerLevel level, BlockPos pos, BlockPos enclaveCenter, int enclaveRadius) {
         ShadowScoutEntity scout = ModEntities.SHADOW_SCOUT.create(level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE);
         if (scout != null) {
-            scout.setEnclaveWatch(true);
+            scout.setEnclaveWatch(true, enclaveCenter, enclaveRadius);
             scout.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0f, 0f);
             level.addFreshEntity(scout);
         }

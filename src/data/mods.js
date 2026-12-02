@@ -102,7 +102,7 @@ export const RELEASES = [
     loader: 'Fabric',
     minecraft: '1.21.4',
     date: '2026-12-02',
-    sha256: '8861E4D3B380',
+    sha256: '0D60DDD61FF4',
     downloadUrl: './downloads/pale-shadow-1.0.0+1.21.4-fabric.jar',
   },
 ];

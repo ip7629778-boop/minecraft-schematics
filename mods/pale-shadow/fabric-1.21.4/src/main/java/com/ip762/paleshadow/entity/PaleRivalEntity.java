@@ -73,6 +73,9 @@ public class PaleRivalEntity extends Monster {
     private int behaviorMode = MODE_COMBAT;
     private int rivalTier = 1;
     private boolean enclaveLieutenant = false; // True for the 4 extra Pale Shadows guarding the village
+    private BlockPos enclaveCenter = null;
+    private int enclaveRadius = 26;
+    private boolean compoundPvPActive = false;
     private int stareTicks = 0;
     private int stalkLifeTicks = 0;
     private int flickerCooldown = 140;
@@ -129,12 +132,29 @@ public class PaleRivalEntity extends Monster {
         this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
 
         this.targetSelector.addGoal(1, new HurtByTargetGoal(this));
-        this.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, true) {
-            @Override
-            public boolean canUse() {
-                return behaviorMode >= MODE_COMBAT && super.canUse();
-            }
-        });
+        this.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(
+                this, Player.class, 10, true, false,
+                (living, lvl) -> {
+                    if (behaviorMode < MODE_COMBAT) return false;
+                    if (behaviorMode == MODE_GUARDING_ENCLAVE && !compoundPvPActive && enclaveCenter != null) {
+                        return living.blockPosition().closerThan(enclaveCenter, enclaveRadius + 1.0);
+                    }
+                    return true;
+                }
+        ));
+    }
+
+    public void setEnclaveTerritory(BlockPos center, int radius) {
+        this.enclaveCenter = center;
+        this.enclaveRadius = Math.max(14, radius);
+    }
+
+    public void activateCompoundPvP(LivingEntity intruder) {
+        this.compoundPvPActive = true;
+        if (!enclaveLieutenant) this.setCustomNameVisible(true);
+        if (intruder != null) {
+            this.setTarget(intruder);
+        }
     }
 
     public void configureFromState(PaleRivalState state, int mode) {
@@ -616,6 +636,21 @@ public class PaleRivalEntity extends Monster {
             state.setDirty();
         }
 
+        if (this.behaviorMode == MODE_GUARDING_ENCLAVE && source.getEntity() instanceof LivingEntity attacker) {
+            this.compoundPvPActive = true;
+            BlockPos center = enclaveCenter != null ? enclaveCenter : this.blockPosition();
+            net.minecraft.world.phys.AABB area = new net.minecraft.world.phys.AABB(center).inflate(enclaveRadius + 24.0);
+            for (ShadowScoutEntity scout : level.getEntitiesOfClass(ShadowScoutEntity.class, area)) {
+                scout.activateCompoundPvP(attacker);
+            }
+            for (EnclaveWardenEntity warden : level.getEntitiesOfClass(EnclaveWardenEntity.class, area)) {
+                warden.activateCompoundPvP(attacker);
+            }
+            for (PaleRivalEntity ally : level.getEntitiesOfClass(PaleRivalEntity.class, area)) {
+                ally.activateCompoundPvP(attacker);
+            }
+        }
+
         if (this.behaviorMode < MODE_COMBAT && source.getEntity() instanceof LivingEntity attacker) {
             this.setShiftKeyDown(false);
             this.setPose(Pose.STANDING);
@@ -713,7 +748,10 @@ public class PaleRivalEntity extends Monster {
         tag.putInt("behaviorMode", behaviorMode);
         tag.putInt("rivalTier", rivalTier);
         tag.putBoolean("enclaveLieutenant", enclaveLieutenant);
+        tag.putBoolean("compoundPvPActive", compoundPvPActive);
+        tag.putInt("enclaveRadius", enclaveRadius);
         tag.putInt("healCharges", healCharges);
+        if (enclaveCenter != null) tag.putLong("enclaveCenter", enclaveCenter.asLong());
         if (heistTargetPos != null) tag.putLong("heistTargetPos", heistTargetPos.asLong());
     }
 
@@ -723,7 +761,10 @@ public class PaleRivalEntity extends Monster {
         this.behaviorMode = tag.getInt("behaviorMode");
         this.rivalTier = Math.max(1, Math.min(4, tag.getInt("rivalTier")));
         this.enclaveLieutenant = tag.getBoolean("enclaveLieutenant");
+        this.compoundPvPActive = tag.getBoolean("compoundPvPActive");
+        if (tag.contains("enclaveRadius")) this.enclaveRadius = Math.max(14, tag.getInt("enclaveRadius"));
         this.healCharges = tag.getInt("healCharges");
+        if (tag.contains("enclaveCenter")) this.enclaveCenter = BlockPos.of(tag.getLong("enclaveCenter"));
         if (tag.contains("heistTargetPos")) this.heistTargetPos = BlockPos.of(tag.getLong("heistTargetPos"));
     }
 }
