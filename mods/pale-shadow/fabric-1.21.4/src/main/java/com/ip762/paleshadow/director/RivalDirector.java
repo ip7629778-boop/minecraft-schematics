@@ -107,6 +107,16 @@ public final class RivalDirector {
             return;
         }
 
+        // Automatically generate the Hollow Enclave dark village once Day 3 arrives (don't wait for first heist!)
+        if (state.getEnclavePos() == null && level.getDayTime() >= GRACE_DAY_TICKS) {
+            BlockPos origin = state.getBasePos() != null ? state.getBasePos() : primary.blockPosition();
+            EnclaveBuilder.ensureEnclaveExists(level, state, origin);
+            primary.sendSystemMessage(
+                    Component.literal("[Pale Shadow] Dark soul-smoke rises somewhere beyond the treeline... a Hollow Enclave has been built.")
+                            .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC)
+            );
+        }
+
         if (gameTime < state.getNextEventTick()) return;
 
         if (!level.getEntitiesOfClass(PaleRivalEntity.class, primary.getBoundingBox().inflate(72.0)).isEmpty()) {
