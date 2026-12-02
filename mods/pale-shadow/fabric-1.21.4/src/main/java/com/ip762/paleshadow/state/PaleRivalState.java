@@ -21,15 +21,23 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Persistent world-level brain for the Pale Rival and their Hollow Enclave.
- * Supports 4 escalating combat tiers:
- *   Tier 1: Wooden Sword (no shield)
- *   Tier 2: Iron Sword + Shield
- *   Tier 3: Diamond Sword + Shield
- *   Tier 4: Netherite Sword + Shield (until permanently banished)
+ * Persistent world-level story director state for Pale Shadow.
+ *
+ * Per-Tier Campaign Cycle (repeats Wood -> Iron -> Diamond -> Netherite until banished):
+ *   - Days 0..1 of cycle: Calm prep / build-up
+ *   - Days 2..4 of cycle: Stalking Phase (close-range sneaking horror only)
+ *   - End of Day 4:       Hollow Enclave compound generates with inner vault guards & traps
+ *   - Days 5..7 of cycle: Challenging Phase (brief hit-and-run PvP challenges)
+ *   - Day 8+ of cycle:    Stealing Phase (raids continue until player invades & defeats the Rival)
+ *   - On Rival Defeat:    3-4 in-game days breather to loot & gear up -> old base guards despawn -> next tier rises!
+ *   - On Player Death in Invasion: 1-day Reinforce Window with random 1-2 punch scare appearances!
  */
 public class PaleRivalState extends SavedData {
     private static final String DATA_NAME = "paleshadow_rival_state";
+
+    public static final long TICKS_PER_DAY = 24000L;
+    public static final long BREATHER_TICKS = 84000L;   // 3.5 in-game days breather between tiers (3-4 days)
+    public static final long REINFORCE_TICKS = 24000L;  // 1 in-game day reinforce window after dying in invasion
 
     private static final String[] RIVAL_NAMES = {
             "Vaelen the Pale",
@@ -53,9 +61,12 @@ public class PaleRivalState extends SavedData {
     private int successfulHeists = 0;
     private RivalPhase phase = RivalPhase.DORMANT;
 
+    private long cycleStartDayTime = 0L;
     private long nextEventTick = 0L;
     private long lastHeistTick = -40000L;
     private long respawnTick = 0L;
+    private long reinforceUntilTick = 0L;
+    private long nextScarePunchTick = 0L;
 
     private BlockPos basePos = null;
     private BlockPos enclavePos = null;
@@ -113,6 +124,14 @@ public class PaleRivalState extends SavedData {
         setDirty();
     }
 
+    public long getCycleStartDayTime() {
+        return cycleStartDayTime;
+    }
+
+    public long getCycleDay(long currentDayTime) {
+        return Math.max(0L, (currentDayTime - cycleStartDayTime) / TICKS_PER_DAY);
+    }
+
     public long getNextEventTick() {
         return nextEventTick;
     }
@@ -133,6 +152,29 @@ public class PaleRivalState extends SavedData {
 
     public long getRespawnTick() {
         return respawnTick;
+    }
+
+    public boolean isInReinforceWindow(long gameTime) {
+        return gameTime < reinforceUntilTick;
+    }
+
+    public long getReinforceUntilTick() {
+        return reinforceUntilTick;
+    }
+
+    public void startReinforceWindow(long gameTime) {
+        this.reinforceUntilTick = gameTime + REINFORCE_TICKS;
+        this.nextScarePunchTick = gameTime + 1800L; // First scare-punch ~90 seconds after respawn
+        setDirty();
+    }
+
+    public long getNextScarePunchTick() {
+        return nextScarePunchTick;
+    }
+
+    public void setNextScarePunchTick(long tick) {
+        this.nextScarePunchTick = tick;
+        setDirty();
     }
 
     public BlockPos getBasePos() {
@@ -246,27 +288,33 @@ public class PaleRivalState extends SavedData {
         setDirty();
     }
 
+    /**
+     * Grants 3-4 full in-game days of breathing room (84,000 ticks) after defeating a Tier
+     * so the player can loot the compound, build up, and prepare before the next stronger tier rises.
+     */
     public void recordRivalDefeated(long gameTime, RandomSource random) {
         this.defeats++;
         this.activeRivalUuid = null;
         this.combatMemory.decaySlightly();
         if (this.phase != RivalPhase.BANISHED) {
             this.phase = RivalPhase.RECOVERING;
-            this.respawnTick = gameTime + 48000L; // 2 in-game days
+            this.respawnTick = gameTime + BREATHER_TICKS; // 3.5 in-game days breather!
         }
         setDirty();
     }
 
-    public void riseNextGeneration(RandomSource random) {
+    public void riseNextGeneration(long currentDayTime, RandomSource random) {
         this.generation++;
-        // Escalates cleanly: Tier 1 (Wood) -> Tier 2 (Iron) -> Tier 3 (Diamond) -> Tier 4 (Netherite)
         this.tier = Math.min(4, 1 + this.defeats);
         this.rivalName = RIVAL_NAMES[(this.generation - 1) % RIVAL_NAMES.length];
-        this.phase = RivalPhase.SCOUTING;
+        // New cycle starts fresh: 2 calm days -> Days 2-4 Stalking -> Day 4 Base -> Days 5-7 Challenging -> Day 8+ Stealing
+        this.cycleStartDayTime = currentDayTime;
+        this.phase = RivalPhase.DORMANT;
         this.enclavePos = null;
         this.vaultChestPos = null;
         this.builtEnclaveTier = 0;
         this.activeRivalUuid = null;
+        this.nextEventTick = 0L;
         setDirty();
     }
 
@@ -276,16 +324,19 @@ public class PaleRivalState extends SavedData {
         setDirty();
     }
 
-    public void resetWorldRival(RandomSource random) {
+    public void resetWorldRival(long currentDayTime, RandomSource random) {
         this.generation = 1;
         this.tier = 1;
         this.defeats = 0;
         this.successfulHeists = 0;
         this.rivalName = RIVAL_NAMES[random.nextInt(RIVAL_NAMES.length)];
-        this.phase = RivalPhase.SCOUTING;
+        this.cycleStartDayTime = currentDayTime;
+        this.phase = RivalPhase.DORMANT;
         this.nextEventTick = 0L;
         this.lastHeistTick = -40000L;
         this.respawnTick = 0L;
+        this.reinforceUntilTick = 0L;
+        this.nextScarePunchTick = 0L;
         this.enclavePos = null;
         this.vaultChestPos = null;
         this.builtEnclaveTier = 0;
@@ -353,9 +404,12 @@ public class PaleRivalState extends SavedData {
         tag.putInt("defeats", defeats);
         tag.putInt("successfulHeists", successfulHeists);
         tag.putString("phase", phase.name());
+        tag.putLong("cycleStartDayTime", cycleStartDayTime);
         tag.putLong("nextEventTick", nextEventTick);
         tag.putLong("lastHeistTick", lastHeistTick);
         tag.putLong("respawnTick", respawnTick);
+        tag.putLong("reinforceUntilTick", reinforceUntilTick);
+        tag.putLong("nextScarePunchTick", nextScarePunchTick);
         tag.putInt("builtEnclaveTier", builtEnclaveTier);
 
         if (basePos != null) tag.putLong("basePos", basePos.asLong());
@@ -398,9 +452,12 @@ public class PaleRivalState extends SavedData {
         state.defeats = tag.getInt("defeats");
         state.successfulHeists = tag.getInt("successfulHeists");
         state.phase = RivalPhase.fromName(tag.getString("phase"));
+        state.cycleStartDayTime = tag.getLong("cycleStartDayTime");
         state.nextEventTick = tag.getLong("nextEventTick");
         state.lastHeistTick = tag.getLong("lastHeistTick");
         state.respawnTick = tag.getLong("respawnTick");
+        state.reinforceUntilTick = tag.getLong("reinforceUntilTick");
+        state.nextScarePunchTick = tag.getLong("nextScarePunchTick");
         state.builtEnclaveTier = tag.getInt("builtEnclaveTier");
 
         if (tag.contains("basePos")) state.basePos = BlockPos.of(tag.getLong("basePos"));

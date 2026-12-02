@@ -61,7 +61,8 @@ public class PaleRivalEntity extends Monster {
     public static final int MODE_HEISTING = 1;
     public static final int MODE_COMBAT = 2;
     public static final int MODE_GUARDING_ENCLAVE = 3;
-    public static final int MODE_CHALLENGE = 4; // Brief cocky skirmish, then taunts and bolts away!
+    public static final int MODE_CHALLENGE = 4;   // Brief cocky skirmish, then taunts and bolts away!
+    public static final int MODE_SCARE_PUNCH = 5; // 1-day Reinforce Window: 1-2 quick scare punches, then vanishes!
 
     private static final String[] CHALLENGE_TAUNTS = {
             "Too slow! Come find our village if you want a real fight.",
@@ -70,12 +71,26 @@ public class PaleRivalEntity extends Monster {
             "Run back to your little base. I'll be watching."
     };
 
+    private static final String[] SCARE_TAUNTS = {
+            "Still gearing up? Hurry back to the Hollow.",
+            "Look behind you...",
+            "Take your day to reinforce. We'll be waiting.",
+            "Did that make you jump? Come back when you're ready."
+    };
+
     private int behaviorMode = MODE_COMBAT;
     private int rivalTier = 1;
-    private boolean enclaveLieutenant = false; // True for the 4 extra Pale Shadows guarding the village
+    private int enclaveGen = 0;
+    private boolean enclaveLieutenant = false; // True for the extra Pale Shadows guarding the village
+    private boolean territoryLocked = false;   // True for weaker Inner Sanctum / Vault guards who NEVER leave their room
     private BlockPos enclaveCenter = null;
     private int enclaveRadius = 26;
+    private BlockPos homeAnchor = null;
+    private int homeRadius = 6;
     private boolean compoundPvPActive = false;
+    private int scarePunchesLanded = 0;
+    private int scarePunchCooldown = 0;
+    private int scareLifeTicks = 0;
     private int stareTicks = 0;
     private int stalkLifeTicks = 0;
     private int flickerCooldown = 140;
@@ -114,18 +129,18 @@ public class PaleRivalEntity extends Monster {
         this.goalSelector.addGoal(3, new MeleeAttackGoal(this, 1.16, true) {
             @Override
             public boolean canUse() {
-                return behaviorMode >= MODE_COMBAT && super.canUse();
+                return (behaviorMode >= MODE_COMBAT && behaviorMode != MODE_SCARE_PUNCH) && super.canUse();
             }
 
             @Override
             public boolean canContinueToUse() {
-                return behaviorMode >= MODE_COMBAT && super.canContinueToUse();
+                return (behaviorMode >= MODE_COMBAT && behaviorMode != MODE_SCARE_PUNCH) && super.canContinueToUse();
             }
         });
         this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 0.85) {
             @Override
             public boolean canUse() {
-                return behaviorMode == MODE_GUARDING_ENCLAVE && super.canUse();
+                return behaviorMode == MODE_GUARDING_ENCLAVE && !territoryLocked && super.canUse();
             }
         });
         this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 40.0F));
@@ -135,26 +150,72 @@ public class PaleRivalEntity extends Monster {
         this.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(
                 this, Player.class, 10, true, false,
                 (living, lvl) -> {
-                    if (behaviorMode < MODE_COMBAT) return false;
-                    if (behaviorMode == MODE_GUARDING_ENCLAVE && !compoundPvPActive && enclaveCenter != null) {
-                        return living.blockPosition().closerThan(enclaveCenter, enclaveRadius + 1.0);
+                    if (behaviorMode < MODE_COMBAT || behaviorMode == MODE_SCARE_PUNCH) return false;
+                    if (territoryLocked && homeAnchor != null) {
+                        return living.blockPosition().closerThan(homeAnchor, homeRadius + 3.0);
+                    }
+                    if (behaviorMode == MODE_GUARDING_ENCLAVE && enclaveCenter != null) {
+                        // Strict boundary discipline: never push or track outside boundary unless invaded inside!
+                        if (!compoundPvPActive) {
+                            return living.blockPosition().closerThan(enclaveCenter, enclaveRadius);
+                        }
+                        return living.blockPosition().closerThan(enclaveCenter, enclaveRadius + 14.0);
                     }
                     return true;
                 }
         ));
     }
 
-    public void setEnclaveTerritory(BlockPos center, int radius) {
+    public void setEnclaveTerritory(BlockPos center, int radius, int generationId) {
         this.enclaveCenter = center;
         this.enclaveRadius = Math.max(14, radius);
+        this.enclaveGen = generationId;
+    }
+
+    /**
+     * Locks an Inner Sanctum / Vault Guard strictly to their treasure room
+     * with slightly weaker stats so players cannot cheese the Vault with Ender Pearls.
+     */
+    public void configureAsVaultGuard(PaleRivalState state, BlockPos roomAnchor, int roomRadius) {
+        configureFromState(state, MODE_GUARDING_ENCLAVE, true);
+        this.territoryLocked = true;
+        this.homeAnchor = roomAnchor;
+        this.homeRadius = Math.max(4, roomRadius);
+        this.enclaveGen = state.getGeneration();
+        this.setCustomName(Component.literal("Vault Shadow").withStyle(ChatFormatting.DARK_GRAY));
+        this.setCustomNameVisible(false);
+
+        // Weaker than main Pale Shadows so tight indoor Vault fights stay fair
+        double hp = 16.0 + (this.rivalTier * 4.0);
+        if (this.getAttribute(Attributes.MAX_HEALTH) != null) {
+            this.getAttribute(Attributes.MAX_HEALTH).setBaseValue(hp);
+            this.setHealth((float) hp);
+        }
+        if (this.getAttribute(Attributes.ATTACK_DAMAGE) != null) {
+            this.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(2.5 + this.rivalTier);
+        }
+        this.healCharges = 0;
+        this.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
     }
 
     public void activateCompoundPvP(LivingEntity intruder) {
         this.compoundPvPActive = true;
         if (!enclaveLieutenant) this.setCustomNameVisible(true);
         if (intruder != null) {
+            if (territoryLocked && homeAnchor != null && !intruder.blockPosition().closerThan(homeAnchor, homeRadius + 4.0)) {
+                return; // Vault guards hold their treasure zone until player actually enters it!
+            }
             this.setTarget(intruder);
         }
+    }
+
+    public void resetCompoundAlert() {
+        this.compoundPvPActive = false;
+        this.setTarget(null);
+    }
+
+    public int getEnclaveGen() {
+        return enclaveGen;
     }
 
     public void configureFromState(PaleRivalState state, int mode) {
@@ -331,10 +392,80 @@ public class PaleRivalEntity extends Monster {
             }
         }
 
+        // Auto-despawn old-generation enclave guards when a new stronger Tier generation has risen!
+        if (enclaveGen > 0 && this.tickCount % 60 == 0) {
+            PaleRivalState state = PaleRivalState.get(serverLevel);
+            if (state.getGeneration() > enclaveGen) {
+                vanishInAsh(serverLevel, false);
+                return;
+            }
+        }
+
+        // Strict territory tether for Inner Vault Guards & Compound Defenders
+        if (territoryLocked && homeAnchor != null) {
+            if (!this.blockPosition().closerThan(homeAnchor, homeRadius + 1.5)) {
+                this.setTarget(null);
+                this.getNavigation().moveTo(homeAnchor.getX() + 0.5, homeAnchor.getY(), homeAnchor.getZ() + 0.5, 1.15);
+            }
+        } else if (behaviorMode == MODE_GUARDING_ENCLAVE && enclaveCenter != null) {
+            // Never chase players far outside the compound boundary
+            if (!this.blockPosition().closerThan(enclaveCenter, enclaveRadius + 12.0)) {
+                this.setTarget(null);
+                this.getNavigation().moveTo(enclaveCenter.getX() + 0.5, enclaveCenter.getY(), enclaveCenter.getZ() + 0.5, 1.1);
+            }
+            LivingEntity curTarget = this.getTarget();
+            if (curTarget != null && !curTarget.blockPosition().closerThan(enclaveCenter, enclaveRadius + 14.0)) {
+                this.setTarget(null);
+            }
+        }
+
         switch (behaviorMode) {
             case MODE_STALKING -> tickCloseRangeHorrorStalking(serverLevel);
             case MODE_HEISTING -> tickHeisting(serverLevel);
+            case MODE_SCARE_PUNCH -> tickScarePunch(serverLevel);
             default -> tickPvPCombat(serverLevel);
+        }
+    }
+
+    /**
+     * 1-day Reinforce Window horror harassment: rushes in out of nowhere,
+     * lands 1 or 2 quick non-lethal mocking punches, whispers a scare line, and vanishes!
+     */
+    private void tickScarePunch(ServerLevel level) {
+        scareLifeTicks++;
+        if (scarePunchCooldown > 0) scarePunchCooldown--;
+
+        Player player = level.getNearestPlayer(this, 48.0);
+        if (player == null || scareLifeTicks > 240) {
+            vanishInAsh(level, true);
+            return;
+        }
+
+        this.getLookControl().setLookAt(player, 40.0f, 40.0f);
+        double dist = this.distanceTo(player);
+
+        if (dist > 2.4) {
+            this.getNavigation().moveTo(player, 1.32);
+        } else if (scarePunchCooldown <= 0) {
+            this.swing(InteractionHand.MAIN_HAND);
+            // Non-lethal scare tap (1-2 HP, never kills a low-HP player!)
+            if (player.getHealth() > 3.0f) {
+                player.hurtServer(level, this.damageSources().mobAttack(this), 1.5f);
+            }
+            level.playSound(null, player.blockPosition(), SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, 1.0f, 1.1f);
+            scarePunchesLanded++;
+            scarePunchCooldown = 14;
+
+            if (scarePunchesLanded >= (1 + this.random.nextInt(2))) {
+                if (player instanceof ServerPlayer sp) {
+                    String line = SCARE_TAUNTS[this.random.nextInt(SCARE_TAUNTS.length)];
+                    sp.sendSystemMessage(
+                            Component.literal("[" + this.getName().getString() + "] \"" + line + "\"")
+                                    .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC)
+                    );
+                }
+                vanishInAsh(level, true);
+            }
         }
     }
 
@@ -570,8 +701,8 @@ public class PaleRivalEntity extends Monster {
             this.setDeltaMovement(away.x, 0.36, away.z);
         }
 
-        // 5. Ender Pearl Flank (Tier 2+ or ranged-adapted)
-        if ((memory.hasRangedAdaptation() || (rivalTier >= 2 && dist > 15.0)) && dist < 40.0 && pearlCooldown <= 0
+        // 5. Ender Pearl Flank (Tier 2+ or ranged-adapted; Vault guards stay inside their room!)
+        if (!territoryLocked && (memory.hasRangedAdaptation() || (rivalTier >= 2 && dist > 15.0)) && dist < 40.0 && pearlCooldown <= 0
                 && !state.isInsideEnderSnare(this.blockPosition(), level.getGameTime())) {
             pearlCooldown = 190;
             Vec3 side = target.position().add((this.random.nextDouble() - 0.5) * 4.0, 0.2, (this.random.nextDouble() - 0.5) * 4.0);
@@ -699,8 +830,8 @@ public class PaleRivalEntity extends Monster {
                 if (player.blockPosition().closerThan(this.blockPosition(), 128.0)) {
                     player.sendSystemMessage(
                             Component.literal("[Pale Shadow] " + fallenName + " (Tier " + rivalTier + " "
-                                    + state.getTierMaterialName() + ") has fallen! Claim their spoils and raid the Hollow Enclave. "
-                                    + "In 2 days a stronger " + nextGear + "-tier Rival will rise unless permanently banished.")
+                                    + state.getTierMaterialName() + ") has fallen! You have 3–4 days to loot this base and gear up "
+                                    + "before a stronger " + nextGear + "-tier Rival rises elsewhere (unless permanently banished).")
                                     .withStyle(ChatFormatting.GOLD)
                     );
                 }
@@ -747,11 +878,15 @@ public class PaleRivalEntity extends Monster {
         super.addAdditionalSaveData(tag);
         tag.putInt("behaviorMode", behaviorMode);
         tag.putInt("rivalTier", rivalTier);
+        tag.putInt("enclaveGen", enclaveGen);
         tag.putBoolean("enclaveLieutenant", enclaveLieutenant);
+        tag.putBoolean("territoryLocked", territoryLocked);
         tag.putBoolean("compoundPvPActive", compoundPvPActive);
         tag.putInt("enclaveRadius", enclaveRadius);
+        tag.putInt("homeRadius", homeRadius);
         tag.putInt("healCharges", healCharges);
         if (enclaveCenter != null) tag.putLong("enclaveCenter", enclaveCenter.asLong());
+        if (homeAnchor != null) tag.putLong("homeAnchor", homeAnchor.asLong());
         if (heistTargetPos != null) tag.putLong("heistTargetPos", heistTargetPos.asLong());
     }
 
@@ -760,11 +895,15 @@ public class PaleRivalEntity extends Monster {
         super.readAdditionalSaveData(tag);
         this.behaviorMode = tag.getInt("behaviorMode");
         this.rivalTier = Math.max(1, Math.min(4, tag.getInt("rivalTier")));
+        this.enclaveGen = tag.getInt("enclaveGen");
         this.enclaveLieutenant = tag.getBoolean("enclaveLieutenant");
+        this.territoryLocked = tag.getBoolean("territoryLocked");
         this.compoundPvPActive = tag.getBoolean("compoundPvPActive");
         if (tag.contains("enclaveRadius")) this.enclaveRadius = Math.max(14, tag.getInt("enclaveRadius"));
+        if (tag.contains("homeRadius")) this.homeRadius = Math.max(4, tag.getInt("homeRadius"));
         this.healCharges = tag.getInt("healCharges");
         if (tag.contains("enclaveCenter")) this.enclaveCenter = BlockPos.of(tag.getLong("enclaveCenter"));
+        if (tag.contains("homeAnchor")) this.homeAnchor = BlockPos.of(tag.getLong("homeAnchor"));
         if (tag.contains("heistTargetPos")) this.heistTargetPos = BlockPos.of(tag.getLong("heistTargetPos"));
     }
 }

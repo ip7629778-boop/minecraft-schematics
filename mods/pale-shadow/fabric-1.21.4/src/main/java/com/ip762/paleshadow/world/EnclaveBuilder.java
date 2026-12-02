@@ -193,13 +193,26 @@ public final class EnclaveBuilder {
         level.setBlockAndUpdate(center.offset(-2, 4, 2), Blocks.SOUL_LANTERN.defaultBlockState());
         level.setBlockAndUpdate(center.offset(2, 4, 2), Blocks.SOUL_LANTERN.defaultBlockState());
 
-        // TRAP 1: Concealed Tripwire + Arrow Dispensers flanking the sanctum doorway!
+        // TRAP 1: Concealed Tripwire + Arrow Dispensers flanking the sanctum doorway (scaled by tier!)
+        int arrowCount = 12 + tier * 8;
         BlockPos westDispenserPos = center.offset(-2, 1, 2);
         BlockPos eastDispenserPos = center.offset(2, 1, 2);
         level.setBlockAndUpdate(westDispenserPos, Blocks.DISPENSER.defaultBlockState().setValue(DispenserBlock.FACING, Direction.EAST));
         level.setBlockAndUpdate(eastDispenserPos, Blocks.DISPENSER.defaultBlockState().setValue(DispenserBlock.FACING, Direction.WEST));
-        loadArrows(level, westDispenserPos, 16);
-        loadArrows(level, eastDispenserPos, 16);
+        loadArrows(level, westDispenserPos, arrowCount);
+        loadArrows(level, eastDispenserPos, arrowCount);
+
+        // Higher tiers (Iron+) add a second elevated crossfire dispenser trap inside the Sanctum!
+        if (tier >= 2) {
+            BlockPos northDispenser = center.offset(0, 2, -2);
+            level.setBlockAndUpdate(northDispenser, Blocks.DISPENSER.defaultBlockState().setValue(DispenserBlock.FACING, Direction.SOUTH));
+            loadArrows(level, northDispenser, arrowCount);
+        }
+        if (tier >= 3) {
+            // Sticky cobweb slow corners inside the sanctum for Diamond & Netherite tiers
+            level.setBlockAndUpdate(center.offset(-2, 0, -2), Blocks.COBWEB.defaultBlockState());
+            level.setBlockAndUpdate(center.offset(2, 0, -2), Blocks.COBWEB.defaultBlockState());
+        }
 
         // Tripwire hooks right under the dispensers wired across the doorway
         level.setBlockAndUpdate(center.offset(-2, 0, 2), Blocks.TRIPWIRE_HOOK.defaultBlockState().setValue(TripWireHookBlock.FACING, Direction.EAST));
@@ -526,18 +539,19 @@ public final class EnclaveBuilder {
      */
     private static void populateEnclaveInhabitants(ServerLevel level, PaleRivalState state, BlockPos center, int radius, int tier) {
         int towerOff = radius - 6;
+        int gen = state.getGeneration();
 
-        // 1. 4 Bow Shadow Scouts on the corner watchtowers (deck is at y+6, stairs descend to ground!)
-        spawnScout(level, center.offset(-towerOff, 6, -towerOff), center, radius);
-        spawnScout(level, center.offset(towerOff, 6, -towerOff), center, radius);
-        spawnScout(level, center.offset(-towerOff, 6, towerOff), center, radius);
-        spawnScout(level, center.offset(towerOff, 6, towerOff), center, radius);
+        // 1. 4 Bow Shadow Scouts on the corner watchtowers (deck is at y+6, stairs descend to ground on breach!)
+        spawnScout(level, center.offset(-towerOff, 6, -towerOff), center, radius, gen);
+        spawnScout(level, center.offset(towerOff, 6, -towerOff), center, radius, gen);
+        spawnScout(level, center.offset(-towerOff, 6, towerOff), center, radius, gen);
+        spawnScout(level, center.offset(towerOff, 6, towerOff), center, radius, gen);
 
-        // 2. 5 Pale Shadows total! (1 Named Rival Leader at Sanctum + 4 Pale Shadow Lieutenants patrolling avenues)
+        // 2. 5 Pale Shadows outside (1 Named Rival Leader at Sanctum + 4 Pale Shadow Lieutenants patrolling avenues)
         PaleRivalEntity leader = ModEntities.PALE_RIVAL.create(level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE);
         if (leader != null) {
             leader.configureFromState(state, PaleRivalEntity.MODE_GUARDING_ENCLAVE, false);
-            leader.setEnclaveTerritory(center, radius);
+            leader.setEnclaveTerritory(center, radius, gen);
             leader.moveTo(center.getX() + 0.5, center.getY(), center.getZ() + 4.5, 0f, 0f);
             level.addFreshEntity(leader);
             state.setActiveRivalUuid(leader.getUUID());
@@ -548,39 +562,55 @@ public final class EnclaveBuilder {
             PaleRivalEntity shadow = ModEntities.PALE_RIVAL.create(level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE);
             if (shadow != null) {
                 shadow.configureFromState(state, PaleRivalEntity.MODE_GUARDING_ENCLAVE, true);
-                shadow.setEnclaveTerritory(center, radius);
+                shadow.setEnclaveTerritory(center, radius, gen);
                 shadow.moveTo(center.getX() + off[0] + 0.5, center.getY(), center.getZ() + off[1] + 0.5, level.random.nextFloat() * 360f, 0f);
                 level.addFreshEntity(shadow);
             }
         }
 
-        // 3. Enclave Wardens guarding the 4 gateways (territory PvP mode activates on compound breach!)
+        // 3. Dedicated Inner Sanctum & Sunken Vault Chamber Guards (territory-locked, slightly weaker,
+        //    NEVER leave their treasure room — prevents Ender-Pearl lure exploits!)
+        spawnVaultGuard(level, state, center.offset(0, 0, -1), center, 5);   // Upper Sanctum Guard
+        BlockPos vaultRoomCenter = center.offset(0, -6, 0);
+        spawnVaultGuard(level, state, center.offset(-1, -6, -1), vaultRoomCenter, 4); // Sunken Vault Guard 1
+        spawnVaultGuard(level, state, center.offset(1, -6, 1), vaultRoomCenter, 4);   // Sunken Vault Guard 2
+
+        // 4. Enclave Wardens guarding the 4 gateways (strict compound boundary discipline)
         int gateDist = radius - 4;
         int[][] gateSpots = {{0, -gateDist}, {0, gateDist}, {-gateDist, 0}, {gateDist, 0}};
         for (int[] g : gateSpots) {
             EnclaveWardenEntity warden = ModEntities.ENCLAVE_WARDEN.create(level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE);
             if (warden != null) {
-                warden.setEnclaveTerritory(center, radius);
+                warden.setEnclaveTerritory(center, radius, gen);
                 warden.moveTo(center.getX() + g[0] + 0.5, center.getY(), center.getZ() + g[1] + 0.5, level.random.nextFloat() * 360f, 0f);
                 level.addFreshEntity(warden);
             }
         }
 
-        // 4. Night Pilferer village residents
+        // 5. Night Pilferer village residents
         for (int i = 0; i < 3; i++) {
             NightPilfererEntity pilferer = ModEntities.NIGHT_PILFERER.create(level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE);
             if (pilferer != null) {
-                pilferer.setEnclaveResident(true);
+                pilferer.setEnclaveResident(true, gen);
                 pilferer.moveTo(center.getX() - 10.0 + i * 10.0, center.getY(), center.getZ() + 12.0, 0f, 0f);
                 level.addFreshEntity(pilferer);
             }
         }
     }
 
-    private static void spawnScout(ServerLevel level, BlockPos pos, BlockPos enclaveCenter, int enclaveRadius) {
+    private static void spawnVaultGuard(ServerLevel level, PaleRivalState state, BlockPos spawnPos, BlockPos roomAnchor, int roomRadius) {
+        PaleRivalEntity guard = ModEntities.PALE_RIVAL.create(level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE);
+        if (guard != null) {
+            guard.configureAsVaultGuard(state, roomAnchor, roomRadius);
+            guard.moveTo(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5, level.random.nextFloat() * 360f, 0f);
+            level.addFreshEntity(guard);
+        }
+    }
+
+    private static void spawnScout(ServerLevel level, BlockPos pos, BlockPos enclaveCenter, int enclaveRadius, int generationId) {
         ShadowScoutEntity scout = ModEntities.SHADOW_SCOUT.create(level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE);
         if (scout != null) {
-            scout.setEnclaveWatch(true, enclaveCenter, enclaveRadius);
+            scout.setEnclaveWatch(true, enclaveCenter, enclaveRadius, generationId);
             scout.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0f, 0f);
             level.addFreshEntity(scout);
         }

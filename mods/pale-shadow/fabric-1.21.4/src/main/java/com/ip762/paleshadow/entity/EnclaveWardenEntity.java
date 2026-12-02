@@ -1,5 +1,6 @@
 package com.ip762.paleshadow.entity;
 
+import com.ip762.paleshadow.state.PaleRivalState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
@@ -26,12 +27,13 @@ import net.minecraft.world.phys.AABB;
 
 /**
  * Armored dark-village sentinel patrolling the Hollow Enclave compound.
- * Holds territory discipline until a player actually enters the compound area
- * or attacks a defender — then engages in full combat.
+ * Strictly respects compound boundary: never chases or tracks outside if player backs off.
+ * Auto-despawns when a higher-tier generation rises elsewhere.
  */
 public class EnclaveWardenEntity extends Monster {
     private BlockPos enclaveCenter = null;
     private int enclaveRadius = 26;
+    private int enclaveGen = 0;
     private boolean compoundPvPActive = false;
 
     public EnclaveWardenEntity(EntityType<? extends Monster> type, Level level) {
@@ -55,9 +57,10 @@ public class EnclaveWardenEntity extends Monster {
                 .add(Attributes.FOLLOW_RANGE, 36.0);
     }
 
-    public void setEnclaveTerritory(BlockPos center, int radius) {
+    public void setEnclaveTerritory(BlockPos center, int radius, int generationId) {
         this.enclaveCenter = center;
         this.enclaveRadius = Math.max(14, radius);
+        this.enclaveGen = generationId;
     }
 
     public void activateCompoundPvP(LivingEntity intruder) {
@@ -67,10 +70,17 @@ public class EnclaveWardenEntity extends Monster {
         }
     }
 
+    public void resetCompoundAlert() {
+        this.compoundPvPActive = false;
+        this.setTarget(null);
+    }
+
     private boolean isIntruderInCompound(LivingEntity entity) {
-        if (compoundPvPActive) return true;
         if (enclaveCenter == null) return true;
-        return entity.blockPosition().closerThan(enclaveCenter, enclaveRadius + 1.0);
+        if (!compoundPvPActive) {
+            return entity.blockPosition().closerThan(enclaveCenter, enclaveRadius);
+        }
+        return entity.blockPosition().closerThan(enclaveCenter, enclaveRadius + 14.0);
     }
 
     @Override
@@ -87,6 +97,31 @@ public class EnclaveWardenEntity extends Monster {
                 this, Player.class, 10, true, false,
                 (living, lvl) -> isIntruderInCompound(living)
         ));
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (this.level().isClientSide || !(this.level() instanceof ServerLevel serverLevel)) return;
+
+        if (enclaveGen > 0 && this.tickCount % 60 == 0) {
+            if (PaleRivalState.get(serverLevel).getGeneration() > enclaveGen) {
+                this.discard();
+                return;
+            }
+        }
+
+        // Strict boundary tether: never leave compound territory chasing an external player
+        if (enclaveCenter != null) {
+            if (!this.blockPosition().closerThan(enclaveCenter, enclaveRadius + 10.0)) {
+                this.setTarget(null);
+                this.getNavigation().moveTo(enclaveCenter.getX() + 0.5, enclaveCenter.getY(), enclaveCenter.getZ() + 0.5, 1.05);
+            }
+            LivingEntity cur = this.getTarget();
+            if (cur != null && !cur.blockPosition().closerThan(enclaveCenter, enclaveRadius + 14.0)) {
+                this.setTarget(null);
+            }
+        }
     }
 
     @Override
@@ -109,6 +144,7 @@ public class EnclaveWardenEntity extends Monster {
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.putBoolean("compoundPvPActive", compoundPvPActive);
+        tag.putInt("enclaveGen", enclaveGen);
         tag.putInt("enclaveRadius", enclaveRadius);
         if (enclaveCenter != null) tag.putLong("enclaveCenter", enclaveCenter.asLong());
     }
@@ -117,6 +153,7 @@ public class EnclaveWardenEntity extends Monster {
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         this.compoundPvPActive = tag.getBoolean("compoundPvPActive");
+        this.enclaveGen = tag.getInt("enclaveGen");
         if (tag.contains("enclaveRadius")) this.enclaveRadius = Math.max(14, tag.getInt("enclaveRadius"));
         if (tag.contains("enclaveCenter")) this.enclaveCenter = BlockPos.of(tag.getLong("enclaveCenter"));
     }

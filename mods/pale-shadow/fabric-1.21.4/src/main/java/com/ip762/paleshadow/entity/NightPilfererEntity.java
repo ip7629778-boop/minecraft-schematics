@@ -29,6 +29,7 @@ import net.minecraft.world.level.Level;
 public class NightPilfererEntity extends Monster {
     private BlockPos heistTargetPos = null;
     private boolean enclaveResident = false;
+    private int enclaveGen = 0;
     private int lifeTicks = 0;
 
     public NightPilfererEntity(EntityType<? extends Monster> type, Level level) {
@@ -60,8 +61,9 @@ public class NightPilfererEntity extends Monster {
         this.enclaveResident = false;
     }
 
-    public void setEnclaveResident(boolean resident) {
+    public void setEnclaveResident(boolean resident, int generationId) {
         this.enclaveResident = resident;
+        this.enclaveGen = generationId;
         if (resident) {
             this.setPersistenceRequired();
         }
@@ -71,7 +73,13 @@ public class NightPilfererEntity extends Monster {
     public void tick() {
         super.tick();
         if (this.level().isClientSide || !(this.level() instanceof ServerLevel serverLevel)) return;
-        if (enclaveResident) return;
+        if (enclaveResident) {
+            if (enclaveGen > 0 && this.tickCount % 60 == 0
+                    && com.ip762.paleshadow.state.PaleRivalState.get(serverLevel).getGeneration() > enclaveGen) {
+                vanish(serverLevel);
+            }
+            return;
+        }
 
         lifeTicks++;
         if (lifeTicks > 1400) {

@@ -1,5 +1,6 @@
 package com.ip762.paleshadow.director;
 
+import com.ip762.paleshadow.entity.EnclaveWardenEntity;
 import com.ip762.paleshadow.entity.NightPilfererEntity;
 import com.ip762.paleshadow.entity.PaleRivalEntity;
 import com.ip762.paleshadow.entity.ShadowScoutEntity;
@@ -14,25 +15,58 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntitySpawnReason;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
 
 /**
- * World-level Director ticking once per second on the Overworld.
- * Coordinates:
- * - Close-range (~15-23 block) sneaking horror stalking with random vanish/reappear
- * - Long-range base chest raids even when the player is far away exploring/hunting
- * - Live raids & dropped-item snatches with cocky challenge skirmishes
- * - 4-tier escalation (Wood -> Iron -> Diamond -> Netherite) and dark village vaults
+ * Story-driven Overworld Director ticking once per second.
+ *
+ * Per-Tier Campaign Timeline (repeats Wood -> Iron -> Diamond -> Netherite until banished):
+ *   - Cycle Days 0..1: Quiet build-up (DORMANT)
+ *   - Cycle Days 2..3: Stalking Phase ONLY (close-range sneaking horror ~15-23 blocks)
+ *   - Cycle Day 4:     Hollow Enclave compound spawns automatically (higher loot & traps per tier)
+ *   - Cycle Days 5..7: Challenging Phase (brief hit-and-run PvP challenges + taunts)
+ *   - Cycle Day 8+:    Stealing Phase (continuous remote & live raids until player invades the base!)
+ *   - After Defeat:    3-4 day breather (84,000 ticks) -> old base guards despawn -> next tier begins fresh cycle!
+ *   - After Player Death in Invasion: 1-day Reinforce Window (24,000 ticks) with random 1-2 punch scare appearances!
  */
 public final class RivalDirector {
-    private static final long GRACE_DAY_TICKS = 72000L;      // Day 3 (or earlier if Iron/Diamond/Bed)
-    private static final long HEIST_COOLDOWN_TICKS = 30000L; // ~1.25 in-game days between heists
+    private static final long HEIST_COOLDOWN_TICKS = 28000L; // ~1.15 days between steals during Stealing Phase
     private static int tickAccumulator = 0;
 
     private RivalDirector() {
+    }
+
+    public static void onPlayerDied(ServerPlayer player, DamageSource source) {
+        ServerLevel level = player.serverLevel();
+        PaleRivalState state = PaleRivalState.get(level);
+        if (state.getPhase() == RivalPhase.BANISHED) return;
+
+        boolean killedByFaction = source.getEntity() instanceof PaleRivalEntity
+                || source.getEntity() instanceof EnclaveWardenEntity
+                || source.getEntity() instanceof ShadowScoutEntity
+                || source.getEntity() instanceof NightPilfererEntity;
+        boolean diedNearEnclave = state.getEnclavePos() != null
+                && player.blockPosition().closerThan(state.getEnclavePos(), 64.0);
+
+        if (killedByFaction || diedNearEnclave) {
+            state.startReinforceWindow(level.getGameTime());
+
+            // Reset compound invasion alert so defenders return to guard posts while player reinforces
+            if (state.getEnclavePos() != null) {
+                AABB area = new AABB(state.getEnclavePos()).inflate(64.0);
+                for (ShadowScoutEntity s : level.getEntitiesOfClass(ShadowScoutEntity.class, area)) s.resetCompoundAlert();
+                for (EnclaveWardenEntity w : level.getEntitiesOfClass(EnclaveWardenEntity.class, area)) w.resetCompoundAlert();
+                for (PaleRivalEntity r : level.getEntitiesOfClass(PaleRivalEntity.class, area)) r.resetCompoundAlert();
+            }
+
+            player.sendSystemMessage(
+                    Component.literal("[Pale Shadow] You fell in the clash — you have 1 in-game day to reinforce before full raids resume. Watch your back in the shadows...")
+                            .withStyle(ChatFormatting.GOLD)
+            );
+        }
     }
 
     public static void onOverworldTick(ServerLevel level) {
@@ -46,6 +80,7 @@ public final class RivalDirector {
         if (state.getPhase() == RivalPhase.BANISHED) return;
 
         long gameTime = level.getGameTime();
+        long dayTime = level.getDayTime();
         ServerPlayer primary = level.players().getFirst();
 
         // Sync stolen loot into the Hollow Enclave Vault whenever loaded
@@ -53,7 +88,7 @@ public final class RivalDirector {
             EnclaveBuilder.syncVaultContents(level, state);
         }
 
-        // Continuously discover & remember player's base anchor and chests so long-range raids work when exploring!
+        // Track player base anchor, remember chests, and auto-relocate Enclave if player moves >1500 blocks away
         if (gameTime % 600L == 0 || state.getBasePos() == null) {
             BlockPos respawn = primary.getRespawnPosition();
             if (respawn != null) {
@@ -68,8 +103,6 @@ public final class RivalDirector {
                 state.setBasePos(BlockPos.of(state.getKnownBaseChests().iterator().next()));
             }
 
-            // If the player permanently moved very far (>1500 blocks) from the old Enclave,
-            // pack up the Vault safely and relocate the Hollow Enclave near their new home!
             BlockPos activeBase = state.getBasePos();
             BlockPos oldEnclave = state.getEnclavePos();
             if (activeBase != null && oldEnclave != null
@@ -83,99 +116,145 @@ public final class RivalDirector {
             }
         }
 
-        // Handle post-defeat recovery & stronger adapted respawn (Wood -> Iron -> Diamond -> Netherite)
+        // 1) Post-Defeat 3-4 Day Breather (RECOVERING): peaceful looting & gear-up before next tier rises!
         if (state.getPhase() == RivalPhase.RECOVERING) {
             if (gameTime >= state.getRespawnTick()) {
-                state.riseNextGeneration(level.random);
+                state.riseNextGeneration(dayTime, level.random);
                 primary.sendSystemMessage(
-                        Component.literal("[Pale Shadow] A cold wind crosses the hills... " + state.getRivalName()
+                        Component.literal("[Pale Shadow] Your peace ends... " + state.getRivalName()
                                 + " (Tier " + state.getTier() + " — " + state.getTierMaterialName()
-                                + ") has risen and claimed a new Hollow Enclave.")
-                                .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC)
+                                + ") has claimed the shadows. Old guards vanish; their next stalking cycle begins soon.")
+                                .withStyle(ChatFormatting.GOLD)
                 );
             }
             return;
         }
 
-        // Check grace period exit (Day 3 OR player crafted/holds iron/diamond gear or set a bed)
-        if (state.getPhase() == RivalPhase.DORMANT) {
-            boolean passedGrace = level.getDayTime() >= GRACE_DAY_TICKS || hasStarterProgression(primary);
-            if (passedGrace) {
-                state.setPhase(RivalPhase.SCOUTING);
-                state.setNextEventTick(gameTime + 1800L);
+        // 2) 1-Day Reinforce Window after Player Death during Invasion:
+        //    No full raids/ambushes — only eerie random 1-2 punch scare appearances!
+        if (state.isInReinforceWindow(gameTime)) {
+            if (gameTime >= state.getNextScarePunchTick()) {
+                triggerScarePunch(level, state, primary);
+                state.setNextScarePunchTick(gameTime + 2600L + level.random.nextInt(2200));
             }
             return;
         }
 
-        // Automatically generate the Hollow Enclave dark village once Day 3 arrives (don't wait for first heist!)
-        if (state.getEnclavePos() == null && level.getDayTime() >= GRACE_DAY_TICKS) {
+        // 3) Day-Based Campaign Story Cycle (repeats cleanly for Wood -> Iron -> Diamond -> Netherite!)
+        long cycleDay = state.getCycleDay(dayTime);
+
+        // Days 0..1 of cycle: quiet opening prep
+        if (cycleDay < 2) {
+            if (state.getPhase() != RivalPhase.DORMANT) {
+                state.setPhase(RivalPhase.DORMANT);
+            }
+            return;
+        }
+
+        // End of Day 4 (cycleDay >= 4): Generate the Hollow Enclave Compound automatically!
+        if (cycleDay >= 4 && state.getEnclavePos() == null) {
             BlockPos origin = state.getBasePos() != null ? state.getBasePos() : primary.blockPosition();
             EnclaveBuilder.ensureEnclaveExists(level, state, origin);
             primary.sendSystemMessage(
-                    Component.literal("[Pale Shadow] Dark soul-smoke rises somewhere beyond the treeline... a Hollow Enclave has been built.")
-                            .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC)
+                    Component.literal("[Pale Shadow] On Day " + (cycleDay + 1) + ", dark soul-smoke rises beyond the horizon — the Tier "
+                            + state.getTier() + " (" + state.getTierMaterialName() + ") Hollow Enclave has been built.")
+                            .withStyle(ChatFormatting.GOLD)
+            );
+        }
+
+        // Determine active story chapter from cycleDay
+        if (cycleDay < 5) {
+            // === PHASE 1: STALKING PHASE (Days 2 to 4) ===
+            if (state.getPhase() != RivalPhase.SCOUTING) state.setPhase(RivalPhase.SCOUTING);
+            if (gameTime < state.getNextEventTick()) return;
+            if (!level.getEntitiesOfClass(PaleRivalEntity.class, primary.getBoundingBox().inflate(64.0)).isEmpty()) {
+                state.setNextEventTick(gameTime + 800L);
+                return;
+            }
+            triggerStalkingEncounter(level, state, primary);
+            state.setNextEventTick(gameTime + 2800L + level.random.nextInt(1600));
+            return;
+        }
+
+        if (cycleDay < 8) {
+            // === PHASE 2: CHALLENGING PHASE (Days 5 to 7/8) ===
+            if (state.getPhase() != RivalPhase.HUNTING) {
+                state.setPhase(RivalPhase.HUNTING);
+                primary.sendSystemMessage(
+                        Component.literal("[Pale Shadow] The watching turns bold — " + state.getRivalName()
+                                + " now steps out to challenge you in hit-and-run skirmishes!")
+                                .withStyle(ChatFormatting.GOLD)
+                );
+            }
+            if (gameTime < state.getNextEventTick()) return;
+            if (!level.getEntitiesOfClass(PaleRivalEntity.class, primary.getBoundingBox().inflate(72.0)).isEmpty()) {
+                state.setNextEventTick(gameTime + 1000L);
+                return;
+            }
+            if (level.random.nextInt(3) == 0) {
+                triggerStalkingEncounter(level, state, primary);
+            } else {
+                triggerAmbush(level, state, primary, true); // Challenge skirmish -> fight briefly, taunt & flee!
+            }
+            state.setNextEventTick(gameTime + 4200L + level.random.nextInt(1800));
+            return;
+        }
+
+        // === PHASE 3: STEALING PHASE (Day 8+ until Player invades & defeats them!) ===
+        if (state.getPhase() != RivalPhase.HEISTING) {
+            state.setPhase(RivalPhase.HEISTING);
+            primary.sendSystemMessage(
+                    Component.literal("[Pale Shadow] Your chests are no longer safe — " + state.getRivalName()
+                            + " has begun raiding your base until you invade the Hollow Enclave!")
+                            .withStyle(ChatFormatting.GOLD)
             );
         }
 
         if (gameTime < state.getNextEventTick()) return;
 
-        if (!level.getEntitiesOfClass(PaleRivalEntity.class, primary.getBoundingBox().inflate(72.0)).isEmpty()) {
-            state.setNextEventTick(gameTime + 900L);
-            return;
-        }
-
-        long timeOfDay = level.getDayTime() % 24000L;
-        boolean duskOrNight = timeOfDay >= 11500L && timeOfDay <= 23500L;
-
-        // Priority 1: Base Heist — works BOTH when player is FAR AWAY exploring (>90 blocks) AND nearby at night!
+        // 3a) Prioritize raiding unlocked base chests (works BOTH far away exploring AND nearby!)
         BlockPos base = state.getBasePos();
         if ((base != null || !state.getKnownBaseChests().isEmpty())
                 && (gameTime - state.getLastHeistTick()) >= HEIST_COOLDOWN_TICKS) {
             double distFromBase = base != null ? Math.sqrt(primary.blockPosition().distSqr(base)) : 999.0;
-
             if (distFromBase > 90.0) {
-                // Player is far away hunting/exploring — execute true remote stealth heist on remembered base chests!
                 if (HeistHelper.executeRemoteBaseRaid(level, state)) {
-                    state.setPhase(RivalPhase.HEISTING);
                     state.setNextEventTick(gameTime + 4800L);
                     return;
                 }
-            } else if (duskOrNight || distFromBase > 24.0) {
-                // Player is within region — spawn physical sneaking raider!
+            } else {
                 BlockPos targetOrigin = base != null ? base : primary.blockPosition();
                 if (triggerHeist(level, state, targetOrigin)) {
-                    state.setPhase(RivalPhase.HEISTING);
                     state.setNextEventTick(gameTime + 4800L);
                     return;
                 }
             }
         }
 
-        // Priority 2: Close-Range Sneaking Horror Stalking, Challenge Skirmish, or Full Ambush
-        if (duskOrNight || level.random.nextInt(4) == 0) {
-            int roll = level.random.nextInt(10);
-            if (state.getSuccessfulHeists() > 0 && roll < 2) {
-                triggerAmbush(level, state, primary, false);
-                state.setPhase(RivalPhase.HUNTING);
-                state.setNextEventTick(gameTime + 8400L);
-            } else if (roll < 4) {
-                // Challenge skirmish: short fight then taunt & flee!
-                triggerAmbush(level, state, primary, true);
-                state.setPhase(RivalPhase.HUNTING);
-                state.setNextEventTick(gameTime + 6000L);
-            } else {
+        // 3b) Keep tension alive between heists with stalking or challenge skirmishes (full PvP till death is reserved for invasion!)
+        if (level.getEntitiesOfClass(PaleRivalEntity.class, primary.getBoundingBox().inflate(72.0)).isEmpty()) {
+            if (level.random.nextBoolean()) {
                 triggerStalkingEncounter(level, state, primary);
-                state.setPhase(RivalPhase.SCOUTING);
-                state.setNextEventTick(gameTime + 3600L);
+            } else {
+                triggerAmbush(level, state, primary, true);
             }
-        } else {
-            state.setNextEventTick(gameTime + 1200L);
         }
+        state.setNextEventTick(gameTime + 4800L + level.random.nextInt(1800));
     }
 
-    /**
-     * Close-range (~15-23 blocks) sneaking horror stalking.
-     */
+    public static boolean triggerScarePunch(ServerLevel level, PaleRivalState state, ServerPlayer player) {
+        BlockPos spawnPos = findVantageSpot(level, player.blockPosition(), 7, 13);
+        if (spawnPos == null) return false;
+
+        PaleRivalEntity shadow = ModEntities.PALE_RIVAL.create(level, EntitySpawnReason.EVENT);
+        if (shadow == null) return false;
+        shadow.configureFromState(state, PaleRivalEntity.MODE_SCARE_PUNCH, false);
+        shadow.moveTo(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5, 0f, 0f);
+        level.addFreshEntity(shadow);
+        level.playSound(null, player.blockPosition(), SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, 0.9f, 1.05f);
+        return true;
+    }
+
     public static boolean triggerStalkingEncounter(ServerLevel level, PaleRivalState state, ServerPlayer player) {
         BlockPos spawnPos = findVantageSpot(level, player.blockPosition(), 15, 23);
         if (spawnPos == null) return false;
@@ -206,7 +285,6 @@ public final class RivalDirector {
     public static boolean triggerHeist(ServerLevel level, PaleRivalState state, BlockPos searchCenter) {
         BlockPos targetChest = HeistHelper.findNearbyLootTarget(level, searchCenter, 28);
         if (targetChest == null) {
-            // Fall back to remembered remote base chests even if player is far away!
             return HeistHelper.executeRemoteBaseRaid(level, state);
         }
 
@@ -247,7 +325,7 @@ public final class RivalDirector {
         player.sendSystemMessage(
                 Component.literal("[Pale Shadow] " + state.getRivalName()
                         + (challengeOnly
-                        ? " lunges from the shadows to test your skill!"
+                        ? " lunges from the shadows to challenge you!"
                         : " steps out of the dark to hunt you (" + state.getTierMaterialName() + " Tier)!"))
                         .withStyle(ChatFormatting.GOLD)
         );
@@ -269,15 +347,5 @@ public final class RivalDirector {
             }
         }
         return null;
-    }
-
-    private static boolean hasStarterProgression(ServerPlayer player) {
-        for (ItemStack stack : player.getInventory().items) {
-            if (stack.is(Items.IRON_INGOT) || stack.is(Items.IRON_PICKAXE) || stack.is(Items.IRON_SWORD)
-                    || stack.is(Items.DIAMOND) || stack.is(Items.DIAMOND_SWORD)) {
-                return true;
-            }
-        }
-        return player.getRespawnPosition() != null;
     }
 }

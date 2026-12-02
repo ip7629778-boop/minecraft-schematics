@@ -36,6 +36,16 @@ public final class PaleShadowCommands {
                     ), false);
                     return ok ? 1 : 0;
                 }))
+                .then(Commands.literal("scare").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    ServerLevel level = player.serverLevel();
+                    PaleRivalState state = PaleRivalState.get(level);
+                    boolean ok = RivalDirector.triggerScarePunch(level, state, player);
+                    ctx.getSource().sendSuccess(() -> Component.literal(
+                            ok ? "Spawned a 1-2 punch scare stalker!" : "Could not find a spot nearby."
+                    ), false);
+                    return ok ? 1 : 0;
+                }))
                 .then(Commands.literal("heist").executes(ctx -> {
                     ServerPlayer player = ctx.getSource().getPlayerOrException();
                     ServerLevel level = player.serverLevel();
@@ -79,8 +89,8 @@ public final class PaleShadowCommands {
                 .then(Commands.literal("reset").executes(ctx -> {
                     ServerLevel level = ctx.getSource().getLevel();
                     PaleRivalState state = PaleRivalState.get(level);
-                    state.resetWorldRival(level.random);
-                    ctx.getSource().sendSuccess(() -> Component.literal("Reset Pale Shadow — Tier 1 (Wood) Rival: " + state.getRivalName()), true);
+                    state.resetWorldRival(level.getDayTime(), level.random);
+                    ctx.getSource().sendSuccess(() -> Component.literal("Reset Pale Shadow — Tier 1 (Wood) Cycle Day 0: " + state.getRivalName()), true);
                     return 1;
                 }))
         );
@@ -94,7 +104,7 @@ public final class PaleShadowCommands {
         BlockPos site = player.blockPosition().offset(72, 0, 0);
         BlockPos built = EnclaveBuilder.buildEnclaveAt(level, state, site, tier);
         source.sendSuccess(() -> Component.literal(
-                "Generated Tier " + tier + " Hollow Enclave dark village (5 Pale Shadows + sunken trapped Vault) at "
+                "Generated Tier " + tier + " Hollow Enclave compound (5 Pale Shadows + 3 Vault Guards + trapped Vault + farms) at "
                         + built.toShortString()
         ).withStyle(ChatFormatting.GOLD), true);
         return 1;
@@ -107,13 +117,18 @@ public final class PaleShadowCommands {
         String adaptText = adaptations.isEmpty() ? "None learned yet" : String.join(", ", adaptations);
         String enclaveText = state.getEnclavePos() != null
                 ? state.getEnclavePos().toShortString() + " (Tier " + state.getBuiltEnclaveTier() + ")"
-                : "Not built yet";
+                : "Not built yet (spawns on Cycle Day 4)";
+        long cycleDay = state.getCycleDay(level.getDayTime());
+        String reinforceText = state.isInReinforceWindow(level.getGameTime())
+                ? "ACTIVE (" + ((state.getReinforceUntilTick() - level.getGameTime()) / 20) + "s left — scare-punches active)"
+                : "Inactive";
 
         source.sendSuccess(() -> Component.literal(
                 "=== Pale Shadow Status ===\n"
                         + "Rival: " + state.getRivalName() + " (Gen " + state.getGeneration()
                         + ", Tier " + state.getTier() + " — " + state.getTierMaterialName() + ")\n"
-                        + "Phase: " + state.getPhase().getDisplayName() + "\n"
+                        + "Cycle Day: " + cycleDay + " | Phase: " + state.getPhase().getDisplayName() + "\n"
+                        + "Reinforce Window: " + reinforceText + "\n"
                         + "Heists: " + state.getSuccessfulHeists() + " | Defeats: " + state.getDefeats() + "\n"
                         + "Remembered base chests: " + state.getKnownBaseChests().size()
                         + " | Stolen stacks queued: " + state.getStolenVault().size() + "\n"

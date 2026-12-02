@@ -44,6 +44,7 @@ import net.minecraft.world.phys.Vec3;
 public class ShadowScoutEntity extends Monster implements RangedAttackMob {
     private boolean enclaveWatch = false;
     private boolean compoundInvaded = false;
+    private int enclaveGen = 0;
     private BlockPos enclaveCenter = null;
     private int enclaveRadius = 26;
     private int stareTicks = 0;
@@ -106,20 +107,21 @@ public class ShadowScoutEntity extends Monster implements RangedAttackMob {
         });
     }
 
-    public void setEnclaveWatch(boolean watch) {
-        setEnclaveWatch(watch, null, 26);
-    }
-
-    public void setEnclaveWatch(boolean watch, BlockPos center, int radius) {
+    public void setEnclaveWatch(boolean watch, BlockPos center, int radius, int generationId) {
         this.enclaveWatch = watch;
         this.enclaveCenter = center;
         this.enclaveRadius = Math.max(14, radius);
+        this.enclaveGen = generationId;
         if (watch) {
             this.setPersistenceRequired();
             this.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
         } else {
             this.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
         }
+    }
+
+    public void setEnclaveWatch(boolean watch) {
+        setEnclaveWatch(watch, null, 26, 0);
     }
 
     public void activateCompoundPvP(LivingEntity intruder) {
@@ -129,6 +131,14 @@ public class ShadowScoutEntity extends Monster implements RangedAttackMob {
         }
         if (intruder != null) {
             this.setTarget(intruder);
+        }
+    }
+
+    public void resetCompoundAlert() {
+        this.compoundInvaded = false;
+        this.setTarget(null);
+        if (enclaveWatch) {
+            this.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
         }
     }
 
@@ -182,26 +192,51 @@ public class ShadowScoutEntity extends Monster implements RangedAttackMob {
             return;
         }
 
-        // Enclave Watchtower AI:
-        // 1) Fire warning arrows when player approaches outside the perimeter (dist <= 38)
-        // 2) The moment player enters the compound area (dist to enclaveCenter <= enclaveRadius),
-        //    ring the alarm bell, activate full PvP mode across ALL compound defenders,
-        //    swap to sword, and descend the watchtower stairs to fight!
-        Player nearest = serverLevel.getNearestPlayer(this, 40.0);
-        if (nearest == null || nearest.isCreative() || nearest.isSpectator()) return;
+        // Auto-despawn old-generation Watchtower Scouts when a higher tier generation has risen
+        if (enclaveGen > 0 && this.tickCount % 60 == 0) {
+            if (com.ip762.paleshadow.state.PaleRivalState.get(serverLevel).getGeneration() > enclaveGen) {
+                vanish(serverLevel);
+                return;
+            }
+        }
+
+        // Strict boundary rule:
+        // - If player heeds warning and retreats outside boundary, stop firing & never chase outside!
+        // - Only invade inside enclaveRadius (or attack) triggers watchtower descent & Compound PvP.
+        if (enclaveCenter != null && !this.blockPosition().closerThan(enclaveCenter, enclaveRadius + 10.0)) {
+            this.setTarget(null);
+            this.getNavigation().moveTo(enclaveCenter.getX() + 0.5, enclaveCenter.getY(), enclaveCenter.getZ() + 0.5, 1.05);
+            return;
+        }
+
+        Player nearest = serverLevel.getNearestPlayer(this, 44.0);
+        if (nearest == null || nearest.isCreative() || nearest.isSpectator()) {
+            this.setTarget(null);
+            return;
+        }
 
         boolean insideCompound = enclaveCenter != null
-                ? nearest.blockPosition().closerThan(enclaveCenter, enclaveRadius + 1.0)
+                ? nearest.blockPosition().closerThan(enclaveCenter, enclaveRadius)
                 : this.distanceTo(nearest) < 14.0;
+        boolean inWarningZone = enclaveCenter != null
+                ? nearest.blockPosition().closerThan(enclaveCenter, enclaveRadius + 16.0)
+                : this.distanceTo(nearest) < 34.0;
 
         if (insideCompound && !compoundInvaded) {
             rallyEntireCompound(serverLevel, nearest);
-        } else if (!compoundInvaded && this.distanceTo(nearest) < 38.0 && this.hasLineOfSight(nearest)) {
-            this.setTarget(nearest);
-            if (alarmCooldown <= 0) {
-                alarmCooldown = 240;
-                serverLevel.playSound(null, this.blockPosition(), SoundEvents.BELL_BLOCK, SoundSource.HOSTILE, 1.6f, 0.7f);
+        } else if (!compoundInvaded) {
+            if (inWarningZone && this.hasLineOfSight(nearest)) {
+                this.setTarget(nearest);
+                if (alarmCooldown <= 0) {
+                    alarmCooldown = 240;
+                    serverLevel.playSound(null, this.blockPosition(), SoundEvents.BELL_BLOCK, SoundSource.HOSTILE, 1.6f, 0.7f);
+                }
+            } else {
+                // Player heeded warning and stepped back outside warning boundary — stand down!
+                this.setTarget(null);
             }
+        } else if (enclaveCenter != null && !nearest.blockPosition().closerThan(enclaveCenter, enclaveRadius + 14.0)) {
+            this.setTarget(null);
         }
     }
 
@@ -284,6 +319,7 @@ public class ShadowScoutEntity extends Monster implements RangedAttackMob {
         super.addAdditionalSaveData(tag);
         tag.putBoolean("enclaveWatch", enclaveWatch);
         tag.putBoolean("compoundInvaded", compoundInvaded);
+        tag.putInt("enclaveGen", enclaveGen);
         tag.putInt("enclaveRadius", enclaveRadius);
         if (enclaveCenter != null) tag.putLong("enclaveCenter", enclaveCenter.asLong());
     }
@@ -293,6 +329,7 @@ public class ShadowScoutEntity extends Monster implements RangedAttackMob {
         super.readAdditionalSaveData(tag);
         this.enclaveWatch = tag.getBoolean("enclaveWatch");
         this.compoundInvaded = tag.getBoolean("compoundInvaded");
+        this.enclaveGen = tag.getInt("enclaveGen");
         if (tag.contains("enclaveRadius")) this.enclaveRadius = Math.max(14, tag.getInt("enclaveRadius"));
         if (tag.contains("enclaveCenter")) this.enclaveCenter = BlockPos.of(tag.getLong("enclaveCenter"));
     }
