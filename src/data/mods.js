@@ -1,27 +1,27 @@
 /**
- * Plug-and-play Flagship Mod Registry for ip762 Studio.
+ * Mod Catalog, Multi-Loader Compatibility Matrix, and Release Ledger for ip762 Mods.
  *
- * Adding a new mod later requires only appending an object to `MODS`
- * (and its release rows to `RELEASES`). Editorial spreads and the
- * multi-loader release ledger render directly from this manifest.
+ * When Flagship Mod 01 ships, append its metadata to `MODS` and its compiled
+ * artifacts to `RELEASES` — the showcase spreads and download ledger update automatically.
  *
  * Example MOD entry:
  * {
- *   id: 'chronicle-loom',
- *   name: 'Chronicle Loom',
- *   tagline: 'Spatial timeline replay and structural Undo for survival worlds.',
- *   summary: 'Records block-level deltas inside bounded chunks so builders can scrub, fork, and replay architectural experiments without world backups.',
+ *   id: 'flagship-mod-01',
+ *   name: 'Mod Name',
+ *   tagline: 'One-sentence description of what the mod adds to Minecraft.',
+ *   summary: 'Concise breakdown of gameplay mechanics, progression, and server behavior.',
  *   status: 'Released',
  *   loaders: ['Fabric', 'NeoForge'],
  *   minecraftVersions: '1.21.1 – 1.21.5',
- *   license: 'MIT',
+ *   environment: 'Client + Server',
+ *   downloadUrl: 'https://github.com/ip7629778-boop/minecraft-schematics/releases/latest',
  *   repoUrl: 'https://github.com/ip7629778-boop/minecraft-schematics',
  * }
  *
  * Example RELEASE entry:
  * {
- *   id: 'chronicle-loom-1.0.0-fabric-1.21.4',
- *   modName: 'Chronicle Loom',
+ *   id: 'mod-1.0.0-fabric-1.21.4',
+ *   modName: 'Mod Name',
  *   version: '1.0.0',
  *   loader: 'Fabric',
  *   minecraft: '1.21.4',
@@ -32,30 +32,105 @@
  */
 
 export const STUDIO_REPO_URL = 'https://github.com/ip7629778-boop/minecraft-schematics';
+export const STUDIO_RELEASES_URL = `${STUDIO_REPO_URL}/releases`;
+export const STUDIO_ISSUES_URL = `${STUDIO_REPO_URL}/issues`;
 
-export const LOADER_TARGETS = ['All', 'Fabric', 'NeoForge', 'Forge'];
+export const LOADER_FILTERS = ['All', 'Fabric', 'NeoForge', 'Forge'];
+export const MC_VERSION_FILTERS = ['All', '1.21.5', '1.21.4', '1.21.1', '1.20.1'];
+
+export const COMPAT_MATRIX = {
+  '1.21.5': {
+    java: 'Java 21',
+    environment: 'Client + Dedicated Server',
+    loaders: [
+      { name: 'Fabric', requirement: 'Fabric Loader 0.16+ · Fabric API', status: 'Target' },
+      { name: 'NeoForge', requirement: 'NeoForge 21.5+', status: 'Target' },
+      { name: 'Forge', requirement: 'Legacy branch (1.20.1)', status: 'Legacy' },
+    ],
+  },
+  '1.21.4': {
+    java: 'Java 21',
+    environment: 'Client + Dedicated Server',
+    loaders: [
+      { name: 'Fabric', requirement: 'Fabric Loader 0.16+ · Fabric API', status: 'Target' },
+      { name: 'NeoForge', requirement: 'NeoForge 21.4+', status: 'Target' },
+      { name: 'Forge', requirement: 'Forge 54+', status: 'Optional' },
+    ],
+  },
+  '1.21.1': {
+    java: 'Java 21',
+    environment: 'Client + Dedicated Server',
+    loaders: [
+      { name: 'Fabric', requirement: 'Fabric Loader 0.16+ · Fabric API', status: 'Target' },
+      { name: 'NeoForge', requirement: 'NeoForge 21.1 LTS', status: 'Target' },
+      { name: 'Forge', requirement: 'Forge 52+', status: 'Optional' },
+    ],
+  },
+  '1.20.1': {
+    java: 'Java 17',
+    environment: 'Client + Dedicated Server',
+    loaders: [
+      { name: 'Fabric', requirement: 'Fabric Loader 0.15+ · Fabric API', status: 'Target' },
+      { name: 'Forge', requirement: 'Forge 47.2+ LTS', status: 'Target' },
+      { name: 'NeoForge', requirement: 'Forge-compatible on 1.20.1', status: 'Compat' },
+    ],
+  },
+};
 
 export const MODS = [];
 
 export const RELEASES = [];
 
-export const STUDIO_BENCH = [
+export const ENGINEERING_STANDARDS = [
   {
-    label: 'Architecture',
-    title: 'Multi-loader core from day one',
+    label: 'Originality',
+    title: 'New gameplay systems, never recycled utilities',
     detail:
-      'Shared gameplay systems live in a loader-neutral core with thin adapters for Fabric, NeoForge, and Forge across Minecraft 1.20.1 through 1.21.5.',
+      'The earlier catalog was cleared so every upcoming release introduces distinct mechanics, progression, and world interaction built from scratch.',
   },
   {
-    label: 'Design rule',
-    title: 'Original mechanics, never reskinned clones',
+    label: 'Multi-loader',
+    title: 'Shared core for Fabric, NeoForge, and Forge',
     detail:
-      'Every flagship project starts with a distinct interaction model tested as a standalone prototype before a single Minecraft class is written.',
+      'Core logic is kept loader-agnostic so worlds, saves, and server configs behave consistently across Fabric, NeoForge, and Forge builds.',
   },
   {
-    label: 'Distribution',
-    title: 'Direct signed builds and public source',
+    label: 'Verification',
+    title: 'Client + dedicated server parity before publish',
     detail:
-      'Every release ships with MIT-licensed source code, SHA-256 checksums, and direct GitHub release links without redirect pages or trackers.',
+      'Every JAR is smoke-tested on both integrated client and headless dedicated server, then published directly on GitHub with SHA-256 hashes.',
   },
 ];
+
+export const LOADER_GUIDES = {
+  Fabric: {
+    dependency: 'Requires Fabric Loader and matching Fabric API JAR for your Minecraft version.',
+    steps: [
+      'Install Fabric Loader for your target Minecraft version (1.20.1 or 1.21.x).',
+      'Download Fabric API matching the exact same Minecraft version and place it in your mods folder.',
+      'Drop the ip762 mod Fabric JAR into your mods folder and launch Minecraft.',
+    ],
+  },
+  NeoForge: {
+    dependency: 'Requires NeoForge 21.1+ (Java 21). No external library mod required.',
+    steps: [
+      'Install the NeoForge profile matching your target Minecraft 1.21.x release.',
+      'Download the NeoForge build of the mod from the Release Ledger above.',
+      'Place the JAR inside your mods folder and launch your NeoForge profile.',
+    ],
+  },
+  Forge: {
+    dependency: 'Requires Forge 47.2+ for Minecraft 1.20.1 (Java 17). No external library mod required.',
+    steps: [
+      'Install Minecraft Forge 47.2 or newer for Minecraft 1.20.1.',
+      'Download the Forge build of the mod from the Release Ledger above.',
+      'Place the JAR inside your mods folder and launch your Forge profile.',
+    ],
+  },
+};
+
+export const MODS_FOLDER_PATHS = {
+  Windows: '%APPDATA%\\.minecraft\\mods',
+  macOS: '~/Library/Application Support/minecraft/mods',
+  Linux: '~/.minecraft/mods',
+};

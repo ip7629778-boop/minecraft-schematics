@@ -3,9 +3,9 @@ import { StudioMark, IconArrowUpRight, IconMenu } from './Icons';
 import { STUDIO_REPO_URL } from '../data/mods';
 
 const NAV_ITEMS = [
-  { label: 'Lab', href: '#lab' },
-  { label: 'Works', href: '#works' },
-  { label: 'Releases', href: '#releases' },
+  { label: 'Mods', href: '#mods' },
+  { label: 'Downloads', href: '#downloads' },
+  { label: 'Install', href: '#install' },
 ];
 
 export default function StudioHeader() {
@@ -24,9 +24,9 @@ export default function StudioHeader() {
   return (
     <header className="studio-header">
       <div className="container studio-header__inner">
-        <a className="studio-brand" href="#top" aria-label="ip762 Studio home">
+        <a className="studio-brand" href="#top" aria-label="ip762 Mods home">
           <StudioMark className="studio-brand__mark" />
-          <span>ip762 Studio</span>
+          <span>ip762 Mods</span>
         </a>
 
         <nav className="studio-nav" aria-label="Primary navigation">

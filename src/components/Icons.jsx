@@ -2,16 +2,12 @@ import React from 'react';
 
 export function StudioMark({ className = '' }) {
   return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-    >
-      <rect x="2" y="2" width="20" height="20" stroke="currentColor" strokeWidth="1.5" />
-      <line x1="12" y1="2" x2="12" y2="22" stroke="var(--rule-strong)" strokeWidth="1" />
-      <line x1="2" y1="12" x2="22" y2="12" stroke="var(--rule-strong)" strokeWidth="1" />
-      <circle cx="12" cy="12" r="3" fill="var(--accent)" />
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="2" y="2" width="20" height="20" stroke="var(--border-strong)" strokeWidth="1.5" />
+      <rect x="5" y="5" width="6" height="6" fill="var(--accent)" />
+      <rect x="13" y="5" width="6" height="6" fill="var(--border)" />
+      <rect x="5" y="13" width="6" height="6" fill="var(--border)" />
+      <rect x="13" y="13" width="6" height="6" fill="var(--ink)" />
     </svg>
   );
 }
@@ -41,15 +37,15 @@ export function IconMenu({ open }) {
   );
 }
 
-export function IconPause({ paused }) {
-  return paused ? (
-    <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-      <path d="M4 2.5L11.5 7L4 11.5V2.5Z" fill="currentColor" />
+export function IconCopy({ copied }) {
+  return copied ? (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" />
     </svg>
   ) : (
-    <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-      <rect x="3" y="2.5" width="2.75" height="9" fill="currentColor" />
-      <rect x="8.25" y="2.5" width="2.75" height="9" fill="currentColor" />
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="5.5" y="5.5" width="7.5" height="7.5" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M10.5 5.5V3H3V10.5H5.5" stroke="currentColor" strokeWidth="1.4" />
     </svg>
   );
 }
