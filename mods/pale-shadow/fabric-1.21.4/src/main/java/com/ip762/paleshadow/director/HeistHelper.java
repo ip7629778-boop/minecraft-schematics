@@ -18,31 +18,61 @@ import net.minecraft.world.Container;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity;
+import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
 /**
- * Shared stealth-heist logic: fair loot scoring (1-3 items max),
- * zero block destruction, Calling Card notes, ash footprints, Ward Lock checks,
- * and Decoy Trap Chest reactions.
+ * Shared stealth-heist logic:
+ * - Steals high-value items from unlocked chests AND valuable ground drops
+ * - Supports long-range raids on remembered base chests even while the player is far away exploring
+ * - Respects Ward Locks & Decoy Trap Chests
+ * - Leaves cheeky troll Calling Cards + dark-ash escape trails pointing toward the Hollow Enclave
  */
 public final class HeistHelper {
-    private static final String[] TAUNTS = {
-            "Your locks are thin. Come claim what is yours.",
-            "Left your lantern burning. Thanks for the supplies.",
-            "Follow the ash if you want these back.",
-            "We watched you mine these. Now they rest in the Hollow.",
-            "Bring better steel next time you visit our village."
+    private static final String[] TROLL_NOTES = {
+            "Thanks for mining these for me. Saved me 20 minutes.",
+            "Nice chest organization. Very easy to rob.",
+            "Your valuables look way better in our vault. Come cry about it.",
+            "Left your cobblestone behind — even shadows have standards.",
+            "Knock knock. Nobody was home, so I helped myself.",
+            "Skill issue? Chest Ward Locks exist, you know.",
+            "Borrowed your best loot. Come raid our village if you dare.",
+            "We watched you leave for exploring. Easy pickings."
     };
 
     private HeistHelper() {
+    }
+
+    /**
+     * Quietly scans containers near a player/base so the Rival remembers
+     * where your chests are for future long-range raids while you're exploring.
+     */
+    public static void scanAndRememberBaseChests(ServerLevel level, PaleRivalState state, BlockPos center, int radius) {
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (int dx = -radius; dx <= radius; dx += 2) {
+            for (int dy = -4; dy <= 4; dy++) {
+                for (int dz = -radius; dz <= radius; dz += 2) {
+                    cursor.set(center.getX() + dx, center.getY() + dy, center.getZ() + dz);
+                    if (level.getBlockState(cursor).is(ModBlocks.DECOY_CHEST)) {
+                        state.rememberBaseChest(cursor.immutable());
+                        continue;
+                    }
+                    BlockEntity be = level.getBlockEntity(cursor);
+                    if (be instanceof RandomizableContainerBlockEntity container && !container.isEmpty()) {
+                        state.rememberBaseChest(cursor.immutable());
+                    }
+                }
+            }
+        }
     }
 
     public static BlockPos findNearbyLootTarget(ServerLevel level, BlockPos center, int radius) {
@@ -56,8 +86,7 @@ public final class HeistHelper {
                     cursor.set(center.getX() + dx, center.getY() + dy, center.getZ() + dz);
                     if (level.getBlockState(cursor).is(ModBlocks.DECOY_CHEST)) {
                         double d = cursor.distSqr(center);
-                        // Decoy chests deliberately lure raiders first!
-                        if (d < bestDist * 1.4) {
+                        if (d < bestDist * 1.5) {
                             bestDist = d * 0.5;
                             best = cursor.immutable();
                         }
@@ -78,33 +107,129 @@ public final class HeistHelper {
     }
 
     /**
-     * Executes a single fair raid attempt on the target block position.
-     * Returns true if the heist resolved (looted, blocked by ward, or decoy sprung).
+     * Snatches high-value dropped items lying on the ground near a sneaking raider.
+     */
+    public static int snatchNearbyDroppedItems(ServerLevel level, Mob raider, double radius) {
+        PaleRivalState state = PaleRivalState.get(level);
+        AABB box = raider.getBoundingBox().inflate(radius);
+        List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, box);
+        int snatched = 0;
+        for (ItemEntity drop : drops) {
+            if (!drop.isAlive() || drop.getItem().isEmpty()) continue;
+            ItemStack stack = drop.getItem();
+            if (stack.is(ModItems.CALLING_CARD) || stack.is(ModItems.PALE_MASK)) continue;
+            if (scoreValue(stack) < 40) continue; // Only rob genuinely valuable drops
+
+            state.addStolenItem(stack.copy());
+            level.sendParticles(ParticleTypes.SMOKE, drop.getX(), drop.getY() + 0.2, drop.getZ(), 10, 0.2, 0.2, 0.2, 0.02);
+            drop.discard();
+            snatched++;
+            if (snatched >= 3) break;
+        }
+        if (snatched > 0) {
+            EnclaveBuilder.syncVaultContents(level, state);
+            notifyNearestPlayer(level, raider.blockPosition(),
+                    "[Pale Shadow] A creeping shadow snatched your dropped valuables right off the ground!");
+        }
+        return snatched;
+    }
+
+    /**
+     * Executes a true long-range stealth raid against one of the player's remembered
+     * base chests even while the player is far away exploring or hunting!
+     */
+    public static boolean executeRemoteBaseRaid(ServerLevel level, PaleRivalState state) {
+        List<Long> candidates = new ArrayList<>(state.getKnownBaseChests());
+        if (candidates.isEmpty() && state.getBasePos() != null) {
+            // Load base chunk momentarily to search for chests around bed/base
+            BlockPos base = state.getBasePos();
+            level.getChunkAt(base);
+            BlockPos found = findNearbyLootTarget(level, base, 18);
+            if (found != null) {
+                state.rememberBaseChest(found);
+                candidates.add(found.asLong());
+            }
+        }
+        if (candidates.isEmpty()) return false;
+
+        // Prioritize Decoy Chests if the player planted one at base!
+        candidates.sort((a, b) -> {
+            boolean da = state.isDecoyChest(BlockPos.of(a));
+            boolean db = state.isDecoyChest(BlockPos.of(b));
+            return Boolean.compare(db, da);
+        });
+
+        for (long packed : candidates) {
+            BlockPos pos = BlockPos.of(packed);
+            level.getChunkAt(pos); // Ensure chunk is loaded cleanly for the raid check
+
+            if (level.getBlockState(pos).is(ModBlocks.DECOY_CHEST) || state.isDecoyChest(pos)) {
+                level.playSound(null, pos, SoundEvents.BELL_RESONATE, SoundSource.BLOCKS, 1.5f, 0.8f);
+                notifyAllPlayers(level,
+                        "[Pale Shadow] Your Decoy Trap Chest at " + pos.toShortString()
+                                + " just went off while you were away — a raider backed off empty-handed!");
+                state.setLastHeistTick(level.getGameTime());
+                return true;
+            }
+
+            if (state.isWardedChest(pos)) {
+                notifyAllPlayers(level,
+                        "[Pale Shadow] A Ward Lock at your base (" + pos.toShortString()
+                                + ") repelled a shadow raid while you were away!");
+                continue;
+            }
+
+            BlockEntity be = level.getBlockEntity(pos);
+            if (!(be instanceof Container container) || container.isEmpty()) {
+                state.forgetBaseChest(pos);
+                continue;
+            }
+
+            if (lootContainer(level, state, pos, container, Math.min(3, 1 + state.getTier()))) {
+                notifyAllPlayers(level,
+                        "[Pale Shadow] While you were out exploring, " + state.getRivalName()
+                                + " raided your base chest at " + pos.toShortString()
+                                + " and left a note behind...");
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Executes a live in-world raid attempt by a physical Pale Rival or Night Pilferer.
      */
     public static boolean attemptHeistAt(ServerLevel level, Mob raider, BlockPos targetPos, int maxStacks) {
         PaleRivalState state = PaleRivalState.get(level);
 
-        // 1. Check Decoy Trap Chest first
         if (level.getBlockState(targetPos).is(ModBlocks.DECOY_CHEST) || state.isDecoyChest(targetPos)) {
             triggerDecoyTrap(level, raider, targetPos);
             return true;
         }
 
-        // 2. Check Ward Lock protection
         if (state.isWardedChest(targetPos)) {
             level.playSound(null, targetPos, SoundEvents.BELL_BLOCK, SoundSource.BLOCKS, 1.4f, 0.7f);
             level.sendParticles(ParticleTypes.ENCHANT, targetPos.getX() + 0.5, targetPos.getY() + 1.1, targetPos.getZ() + 0.5, 22, 0.4, 0.4, 0.4, 0.08);
             notifyNearestPlayer(level, targetPos,
-                    "[Pale Shadow] A Chest Ward Lock chimed at " + targetPos.toShortString() + " — a raider was repelled!");
+                    "[Pale Shadow] A Chest Ward Lock chimed at " + targetPos.toShortString() + " — the raider was repelled!");
             return true;
         }
 
-        // 3. Loot 1..maxStacks valuable items from container (zero permanent deletion)
         BlockEntity be = level.getBlockEntity(targetPos);
         if (!(be instanceof Container container)) {
             return false;
         }
 
+        boolean success = lootContainer(level, state, targetPos, container, maxStacks);
+        if (success) {
+            level.playSound(null, targetPos, SoundEvents.CHEST_CLOSE, SoundSource.BLOCKS, 0.7f, 0.65f);
+            notifyNearestPlayer(level, targetPos,
+                    "[Pale Shadow] Something crept through your chests and left a troll note behind...");
+        }
+        return success;
+    }
+
+    private static boolean lootContainer(ServerLevel level, PaleRivalState state, BlockPos targetPos, Container container, int maxStacks) {
         List<Integer> rankedSlots = new ArrayList<>();
         for (int i = 0; i < container.getContainerSize(); i++) {
             ItemStack stack = container.getItem(i);
@@ -129,7 +254,6 @@ public final class HeistHelper {
             ItemStack stack = container.getItem(slot);
             if (stack.isEmpty()) continue;
 
-            // Fair rule: take at most half of large resource stacks (up to 16), or 1 single tool/armor piece
             int takeAmount = stack.getMaxStackSize() == 1 ? 1 : Math.max(1, Math.min(16, (stack.getCount() + 1) / 2));
             ItemStack taken = container.removeItem(slot, takeAmount);
             if (!taken.isEmpty()) {
@@ -143,8 +267,7 @@ public final class HeistHelper {
 
         if (stolenCount <= 0) return false;
 
-        // Leave Calling Card with directional clue inside the looted chest
-        ItemStack card = createCallingCard(state, targetPos, enclavePos, level.random.nextInt(TAUNTS.length));
+        ItemStack card = createCallingCard(state, targetPos, enclavePos, level.random.nextInt(TROLL_NOTES.length));
         if (firstEmptiedSlot != -1) {
             container.setItem(firstEmptiedSlot, card);
         } else {
@@ -159,13 +282,7 @@ public final class HeistHelper {
 
         state.recordHeistCompleted(level.getGameTime());
         EnclaveBuilder.syncVaultContents(level, state);
-
-        // Leave eerie dark-ash footprint trail leading out toward the Hollow Enclave
         spawnEscapeTrail(level, targetPos, enclavePos);
-
-        level.playSound(null, targetPos, SoundEvents.CHEST_CLOSE, SoundSource.BLOCKS, 0.7f, 0.65f);
-        notifyNearestPlayer(level, targetPos,
-                "[Pale Shadow] Something crept through your base while you weren't looking... check your chests.");
         return true;
     }
 
@@ -177,13 +294,13 @@ public final class HeistHelper {
             int dz = enclavePos.getZ() - fromPos.getZ();
             dirHint = TrackerCompassItem.cardinalDirection(dx, dz) + " beyond the dark treeline";
         }
-        String taunt = TAUNTS[Math.abs(tauntIdx) % TAUNTS.length];
+        String taunt = TROLL_NOTES[Math.abs(tauntIdx) % TROLL_NOTES.length];
         card.set(DataComponents.CUSTOM_NAME,
-                Component.literal("Calling Card — " + state.getRivalName()).withStyle(ChatFormatting.GOLD));
+                Component.literal("Looted Note — " + state.getRivalName()).withStyle(ChatFormatting.GOLD));
         card.set(DataComponents.LORE, new ItemLore(List.of(
                 Component.literal("\"" + taunt + "\"").withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC),
                 Component.literal("Trail leads: " + dirHint).withStyle(ChatFormatting.AQUA),
-                Component.literal("Craft with a Compass to track the Hollow Enclave.").withStyle(ChatFormatting.DARK_GRAY)
+                Component.literal("Craft with a Compass to track their dark village.").withStyle(ChatFormatting.DARK_GRAY)
         )));
         return card;
     }
@@ -222,12 +339,18 @@ public final class HeistHelper {
         }
     }
 
-    private static int scoreValue(ItemStack stack) {
-        if (stack.is(Items.NETHERITE_INGOT) || stack.is(Items.NETHERITE_SCRAP) || stack.is(Items.NETHERITE_SWORD)) return 100;
-        if (stack.is(Items.DIAMOND) || stack.is(Items.DIAMOND_BLOCK) || stack.is(Items.DIAMOND_SWORD) || stack.is(Items.DIAMOND_PICKAXE)) return 90;
-        if (stack.is(Items.ENCHANTED_BOOK) || stack.is(Items.TOTEM_OF_UNDYING) || stack.is(Items.GOLDEN_APPLE)) return 85;
-        if (stack.is(Items.EMERALD) || stack.is(Items.GOLD_INGOT) || stack.is(Items.IRON_INGOT)) return 65;
-        if (stack.is(Items.ENDER_PEARL) || stack.is(Items.BLAZE_ROD) || stack.is(Items.AMETHYST_SHARD)) return 60;
+    private static void notifyAllPlayers(ServerLevel level, String msg) {
+        for (ServerPlayer player : level.players()) {
+            player.sendSystemMessage(Component.literal(msg).withStyle(ChatFormatting.GOLD));
+        }
+    }
+
+    public static int scoreValue(ItemStack stack) {
+        if (stack.is(Items.NETHERITE_INGOT) || stack.is(Items.NETHERITE_SCRAP) || stack.is(Items.NETHERITE_SWORD) || stack.is(Items.NETHERITE_PICKAXE)) return 100;
+        if (stack.is(Items.DIAMOND) || stack.is(Items.DIAMOND_BLOCK) || stack.is(Items.DIAMOND_SWORD) || stack.is(Items.DIAMOND_PICKAXE) || stack.is(Items.DIAMOND_CHESTPLATE)) return 90;
+        if (stack.is(Items.ENCHANTED_GOLDEN_APPLE) || stack.is(Items.TOTEM_OF_UNDYING) || stack.is(Items.ENCHANTED_BOOK) || stack.is(Items.GOLDEN_APPLE)) return 85;
+        if (stack.is(Items.EMERALD) || stack.is(Items.GOLD_INGOT) || stack.is(Items.IRON_INGOT) || stack.is(Items.IRON_SWORD)) return 65;
+        if (stack.is(Items.ENDER_PEARL) || stack.is(Items.BLAZE_ROD) || stack.is(Items.AMETHYST_SHARD) || stack.is(Items.ECHO_SHARD)) return 60;
         if (stack.isEnchanted()) return 80;
         return 20;
     }

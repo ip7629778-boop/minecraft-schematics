@@ -32,7 +32,7 @@ public final class PaleShadowCommands {
                     PaleRivalState state = PaleRivalState.get(level);
                     boolean ok = RivalDirector.triggerStalkingEncounter(level, state, player);
                     ctx.getSource().sendSuccess(() -> Component.literal(
-                            ok ? "Spawned a Pale Shadow stalker on a nearby ridge." : "Could not find a loaded vantage point nearby."
+                            ok ? "Spawned a crouching Pale Shadow stalker ~18 blocks away." : "Could not find a loaded lurking spot nearby."
                     ), false);
                     return ok ? 1 : 0;
                 }))
@@ -42,7 +42,7 @@ public final class PaleShadowCommands {
                     PaleRivalState state = PaleRivalState.get(level);
                     boolean ok = RivalDirector.triggerHeist(level, state, player.blockPosition());
                     ctx.getSource().sendSuccess(() -> Component.literal(
-                            ok ? "Dispatched a stealth heist against a nearby chest." : "No non-empty chest or decoy found within 22 blocks."
+                            ok ? "Dispatched a Pale Shadow stealth raid." : "No non-empty chest, decoy, or remembered base chest found."
                     ), false);
                     return ok ? 1 : 0;
                 }))
@@ -50,15 +50,25 @@ public final class PaleShadowCommands {
                     ServerPlayer player = ctx.getSource().getPlayerOrException();
                     ServerLevel level = player.serverLevel();
                     PaleRivalState state = PaleRivalState.get(level);
-                    boolean ok = RivalDirector.triggerAmbush(level, state, player);
+                    boolean ok = RivalDirector.triggerAmbush(level, state, player, false);
                     ctx.getSource().sendSuccess(() -> Component.literal(
-                            ok ? "Triggered a Pale Rival PvP ambush!" : "Could not find an ambush spawn nearby."
+                            ok ? "Triggered a Pale Rival PvP ambush (" + state.getTierMaterialName() + " Tier)!" : "Could not find an ambush spawn nearby."
+                    ), false);
+                    return ok ? 1 : 0;
+                }))
+                .then(Commands.literal("challenge").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    ServerLevel level = player.serverLevel();
+                    PaleRivalState state = PaleRivalState.get(level);
+                    boolean ok = RivalDirector.triggerAmbush(level, state, player, true);
+                    ctx.getSource().sendSuccess(() -> Component.literal(
+                            ok ? "Triggered a hit-and-run Pale Rival challenge skirmish!" : "Could not find a spawn nearby."
                     ), false);
                     return ok ? 1 : 0;
                 }))
                 .then(Commands.literal("enclave")
                         .executes(ctx -> buildEnclaveCommand(ctx.getSource(), 0))
-                        .then(Commands.argument("tier", IntegerArgumentType.integer(1, 3))
+                        .then(Commands.argument("tier", IntegerArgumentType.integer(1, 4))
                                 .executes(ctx -> buildEnclaveCommand(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "tier")))))
                 .then(Commands.literal("banish").executes(ctx -> {
                     ServerLevel level = ctx.getSource().getLevel();
@@ -70,7 +80,7 @@ public final class PaleShadowCommands {
                     ServerLevel level = ctx.getSource().getLevel();
                     PaleRivalState state = PaleRivalState.get(level);
                     state.resetWorldRival(level.random);
-                    ctx.getSource().sendSuccess(() -> Component.literal("Reset Pale Shadow — new Rival: " + state.getRivalName()), true);
+                    ctx.getSource().sendSuccess(() -> Component.literal("Reset Pale Shadow — Tier 1 (Wood) Rival: " + state.getRivalName()), true);
                     return 1;
                 }))
         );
@@ -81,11 +91,11 @@ public final class PaleShadowCommands {
         ServerLevel level = player.serverLevel();
         PaleRivalState state = PaleRivalState.get(level);
         int tier = requestedTier > 0 ? requestedTier : Math.max(1, state.getTier());
-        BlockPos site = player.blockPosition().offset(56, 0, 0);
+        BlockPos site = player.blockPosition().offset(72, 0, 0);
         BlockPos built = EnclaveBuilder.buildEnclaveAt(level, state, site, tier);
         source.sendSuccess(() -> Component.literal(
-                "Generated Tier " + tier + " Hollow Enclave dark village at " + built.toShortString()
-                        + " (Vault Sanctum at " + state.getVaultChestPos().toShortString() + ")"
+                "Generated Tier " + tier + " Hollow Enclave dark village (5 Pale Shadows + sunken trapped Vault) at "
+                        + built.toShortString()
         ).withStyle(ChatFormatting.GOLD), true);
         return 1;
     }
@@ -101,10 +111,12 @@ public final class PaleShadowCommands {
 
         source.sendSuccess(() -> Component.literal(
                 "=== Pale Shadow Status ===\n"
-                        + "Rival: " + state.getRivalName() + " (Gen " + state.getGeneration() + ", Tier " + state.getTier() + ")\n"
+                        + "Rival: " + state.getRivalName() + " (Gen " + state.getGeneration()
+                        + ", Tier " + state.getTier() + " — " + state.getTierMaterialName() + ")\n"
                         + "Phase: " + state.getPhase().getDisplayName() + "\n"
                         + "Heists: " + state.getSuccessfulHeists() + " | Defeats: " + state.getDefeats() + "\n"
-                        + "Stolen items queued in NBT: " + state.getStolenVault().size() + "\n"
+                        + "Remembered base chests: " + state.getKnownBaseChests().size()
+                        + " | Stolen stacks queued: " + state.getStolenVault().size() + "\n"
                         + "Hollow Enclave: " + enclaveText + "\n"
                         + "Active Adaptations: " + adaptText
         ).withStyle(ChatFormatting.GOLD), false);

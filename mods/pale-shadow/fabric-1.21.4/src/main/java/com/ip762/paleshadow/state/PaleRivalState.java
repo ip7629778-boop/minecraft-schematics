@@ -22,7 +22,11 @@ import java.util.UUID;
 
 /**
  * Persistent world-level brain for the Pale Rival and their Hollow Enclave.
- * Stores stolen items safely in NBT so nothing stolen is ever lost or deleted.
+ * Supports 4 escalating combat tiers:
+ *   Tier 1: Wooden Sword (no shield)
+ *   Tier 2: Iron Sword + Shield
+ *   Tier 3: Diamond Sword + Shield
+ *   Tier 4: Netherite Sword + Shield (until permanently banished)
  */
 public class PaleRivalState extends SavedData {
     private static final String DATA_NAME = "paleshadow_rival_state";
@@ -44,7 +48,7 @@ public class PaleRivalState extends SavedData {
 
     private String rivalName = RIVAL_NAMES[0];
     private int generation = 1;
-    private int tier = 1;
+    private int tier = 1; // 1=Wood, 2=Iron, 3=Diamond, 4=Netherite
     private int defeats = 0;
     private int successfulHeists = 0;
     private RivalPhase phase = RivalPhase.DORMANT;
@@ -60,6 +64,7 @@ public class PaleRivalState extends SavedData {
 
     private UUID activeRivalUuid = null;
     private final List<ItemStack> stolenVault = new ArrayList<>();
+    private final Set<Long> knownBaseChests = new HashSet<>();
     private final Set<Long> wardedChests = new HashSet<>();
     private final Set<Long> decoyChests = new HashSet<>();
     private final Map<Long, Long> activeSnares = new HashMap<>();
@@ -80,6 +85,15 @@ public class PaleRivalState extends SavedData {
 
     public int getTier() {
         return tier;
+    }
+
+    public String getTierMaterialName() {
+        return switch (tier) {
+            case 1 -> "Wood";
+            case 2 -> "Iron";
+            case 3 -> "Diamond";
+            default -> "Netherite";
+        };
     }
 
     public int getDefeats() {
@@ -166,6 +180,22 @@ public class PaleRivalState extends SavedData {
         return stolenVault;
     }
 
+    public Set<Long> getKnownBaseChests() {
+        return knownBaseChests;
+    }
+
+    public void rememberBaseChest(BlockPos pos) {
+        if (knownBaseChests.size() < 48 && knownBaseChests.add(pos.asLong())) {
+            setDirty();
+        }
+    }
+
+    public void forgetBaseChest(BlockPos pos) {
+        if (knownBaseChests.remove(pos.asLong())) {
+            setDirty();
+        }
+    }
+
     public void addStolenItem(ItemStack stack) {
         if (stack.isEmpty()) return;
         ItemStack copy = stack.copy();
@@ -197,11 +227,6 @@ public class PaleRivalState extends SavedData {
     public void recordHeistCompleted(long gameTime) {
         this.successfulHeists++;
         this.lastHeistTick = gameTime;
-        if (this.successfulHeists >= 2 && this.tier < 2) {
-            this.tier = 2;
-        } else if (this.successfulHeists >= 4 && this.tier < 3) {
-            this.tier = 3;
-        }
         setDirty();
     }
 
@@ -211,14 +236,15 @@ public class PaleRivalState extends SavedData {
         this.combatMemory.decaySlightly();
         if (this.phase != RivalPhase.BANISHED) {
             this.phase = RivalPhase.RECOVERING;
-            this.respawnTick = gameTime + 48000L; // 2 in-game days before a stronger rival rises
+            this.respawnTick = gameTime + 48000L; // 2 in-game days
         }
         setDirty();
     }
 
     public void riseNextGeneration(RandomSource random) {
         this.generation++;
-        this.tier = Math.min(3, 1 + this.defeats);
+        // Escalates cleanly: Tier 1 (Wood) -> Tier 2 (Iron) -> Tier 3 (Diamond) -> Tier 4 (Netherite)
+        this.tier = Math.min(4, 1 + this.defeats);
         this.rivalName = RIVAL_NAMES[(this.generation - 1) % RIVAL_NAMES.length];
         this.phase = RivalPhase.SCOUTING;
         this.enclavePos = null;
@@ -332,6 +358,7 @@ public class PaleRivalState extends SavedData {
         }
         tag.put("stolenVault", vaultTag);
 
+        tag.put("knownBaseChests", new LongArrayTag(knownBaseChests.stream().mapToLong(Long::longValue).toArray()));
         tag.put("wardedChests", new LongArrayTag(wardedChests.stream().mapToLong(Long::longValue).toArray()));
         tag.put("decoyChests", new LongArrayTag(decoyChests.stream().mapToLong(Long::longValue).toArray()));
 
@@ -351,7 +378,7 @@ public class PaleRivalState extends SavedData {
         PaleRivalState state = new PaleRivalState();
         if (tag.contains("rivalName")) state.rivalName = tag.getString("rivalName");
         state.generation = Math.max(1, tag.getInt("generation"));
-        state.tier = Math.max(1, Math.min(3, tag.getInt("tier")));
+        state.tier = Math.max(1, Math.min(4, tag.getInt("tier")));
         state.defeats = tag.getInt("defeats");
         state.successfulHeists = tag.getInt("successfulHeists");
         state.phase = RivalPhase.fromName(tag.getString("phase"));
@@ -371,6 +398,7 @@ public class PaleRivalState extends SavedData {
             if (!stack.isEmpty()) state.stolenVault.add(stack);
         }
 
+        for (long l : tag.getLongArray("knownBaseChests")) state.knownBaseChests.add(l);
         for (long l : tag.getLongArray("wardedChests")) state.wardedChests.add(l);
         for (long l : tag.getLongArray("decoyChests")) state.decoyChests.add(l);
 

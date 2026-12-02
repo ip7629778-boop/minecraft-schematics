@@ -8,6 +8,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
@@ -25,14 +26,15 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Hooded lookout stalker. In the wild, silently watches the player and dissolves
- * into dark ash if stared at. In the Hollow Enclave, spots intruders and sounds
- * a haunting warning bell that alerts nearby Wardens and the Pale Rival.
+ * Hooded lookout stalker. In the wild, creeps hunched around ~16-24 blocks away,
+ * flickers out of sight randomly, and dissolves in dark ash if stared at.
+ * In the Hollow Enclave, spots intruders and sounds an alarm bell rallying guards.
  */
 public class ShadowScoutEntity extends Monster {
     private boolean enclaveWatch = false;
     private int stareTicks = 0;
     private int lifeTicks = 0;
+    private int vanishRollTicks = 150;
     private int alarmCooldown = 0;
 
     public ShadowScoutEntity(EntityType<? extends Monster> type, Level level) {
@@ -59,7 +61,7 @@ public class ShadowScoutEntity extends Monster {
                 return enclaveWatch && super.canUse();
             }
         });
-        this.goalSelector.addGoal(5, new LookAtPlayerGoal(this, Player.class, 48.0F));
+        this.goalSelector.addGoal(5, new LookAtPlayerGoal(this, Player.class, 40.0F));
         this.goalSelector.addGoal(6, new RandomLookAroundGoal(this));
 
         this.targetSelector.addGoal(1, new HurtByTargetGoal(this));
@@ -82,8 +84,8 @@ public class ShadowScoutEntity extends Monster {
     public void tick() {
         super.tick();
         if (this.level().isClientSide) {
-            if (this.random.nextInt(8) == 0) {
-                this.level().addParticle(ParticleTypes.SMOKE, this.getX(), this.getY() + 1.2, this.getZ(), 0, 0.015, 0);
+            if (this.random.nextInt(7) == 0) {
+                this.level().addParticle(ParticleTypes.SMOKE, this.getX(), this.getY() + 1.1, this.getZ(), 0, 0.015, 0);
             }
             return;
         }
@@ -93,22 +95,42 @@ public class ShadowScoutEntity extends Monster {
 
         if (!enclaveWatch) {
             lifeTicks++;
-            Player player = serverLevel.getNearestPlayer(this, 80.0);
-            if (player == null || lifeTicks > 1400) {
+            this.setShiftKeyDown(true);
+            this.setPose(Pose.CROUCHING);
+
+            Player player = serverLevel.getNearestPlayer(this, 60.0);
+            if (player == null || lifeTicks > 1000) {
                 vanish(serverLevel);
                 return;
             }
-            this.getLookControl().setLookAt(player, 30.0f, 30.0f);
+            this.getLookControl().setLookAt(player, 35.0f, 35.0f);
             double dist = this.distanceTo(player);
-            if (dist < 20.0) {
+
+            if (dist > 24.0) {
+                this.getNavigation().moveTo(player, 0.72);
+            } else {
+                this.getNavigation().stop();
+            }
+
+            // Random horror vanish on its own
+            vanishRollTicks--;
+            if (vanishRollTicks <= 0) {
+                vanish(serverLevel);
+                return;
+            }
+
+            if (dist < 10.0) {
                 vanish(serverLevel);
                 return;
             }
             Vec3 look = player.getViewVector(1.0f).normalize();
             Vec3 toMe = this.getEyePosition().subtract(player.getEyePosition()).normalize();
-            if (look.dot(toMe) > 0.965 && player.hasLineOfSight(this)) {
+            if (look.dot(toMe) > 0.955 && player.hasLineOfSight(this)) {
                 stareTicks++;
-                if (stareTicks >= 20) {
+                if (stareTicks == 1) {
+                    serverLevel.playSound(null, player.blockPosition(), SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, 0.65f, 0.9f);
+                }
+                if (stareTicks >= 14) {
                     vanish(serverLevel);
                 }
             } else if (stareTicks > 0) {
@@ -116,11 +138,11 @@ public class ShadowScoutEntity extends Monster {
             }
         } else {
             LivingEntity target = this.getTarget();
-            if (target instanceof Player && alarmCooldown <= 0 && this.hasLineOfSight(target) && this.distanceTo(target) < 32.0) {
+            if (target instanceof Player && alarmCooldown <= 0 && this.hasLineOfSight(target) && this.distanceTo(target) < 36.0) {
                 alarmCooldown = 260;
                 serverLevel.playSound(null, this.blockPosition(), SoundEvents.BELL_RESONATE, SoundSource.HOSTILE, 1.8f, 0.65f);
                 serverLevel.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, this.getX(), this.getY() + 2.0, this.getZ(), 18, 0.5, 0.5, 0.5, 0.05);
-                AABB area = this.getBoundingBox().inflate(48.0);
+                AABB area = this.getBoundingBox().inflate(56.0);
                 for (EnclaveWardenEntity warden : serverLevel.getEntitiesOfClass(EnclaveWardenEntity.class, area)) {
                     if (warden.getTarget() == null) warden.setTarget(target);
                 }

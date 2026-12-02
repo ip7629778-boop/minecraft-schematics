@@ -21,6 +21,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
@@ -41,25 +42,42 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.SwordItem;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 
 /**
- * The Pale Rival — persistent dark supernatural Nemesis with stalking horror AI,
- * fair chest heists, adaptive combat counters, and player-like PvP tactics.
+ * The Pale Rival — persistent dark supernatural Nemesis.
+ *
+ * Progression tiers:
+ *   Tier 1: Wooden Sword, NO shield (fair early survival duel)
+ *   Tier 2: Iron Sword + Shield + Iron Chestplate
+ *   Tier 3: Diamond Sword + Shield + Diamond Armor
+ *   Tier 4: Netherite Sword + Shield + Netherite Armor (until permanently banished)
  */
 public class PaleRivalEntity extends Monster {
     public static final int MODE_STALKING = 0;
     public static final int MODE_HEISTING = 1;
     public static final int MODE_COMBAT = 2;
     public static final int MODE_GUARDING_ENCLAVE = 3;
+    public static final int MODE_CHALLENGE = 4; // Brief cocky skirmish, then taunts and bolts away!
+
+    private static final String[] CHALLENGE_TAUNTS = {
+            "Too slow! Come find our village if you want a real fight.",
+            "That all you got? Follow the ash to the Hollow!",
+            "Nice swing — missed me. See you next time I raid your chests.",
+            "Run back to your little base. I'll be watching."
+    };
 
     private int behaviorMode = MODE_COMBAT;
     private int rivalTier = 1;
+    private boolean enclaveLieutenant = false; // True for the 4 extra Pale Shadows guarding the village
     private int stareTicks = 0;
     private int stalkLifeTicks = 0;
-    private int healCharges = 2;
+    private int flickerCooldown = 140;
+    private int challengeTicks = 0;
+    private int healCharges = 1;
     private int healCooldown = 0;
     private int pearlCooldown = 0;
     private int smokeCooldown = 0;
@@ -78,19 +96,19 @@ public class PaleRivalEntity extends Monster {
 
     public static AttributeSupplier.Builder createAttributes() {
         return Monster.createMonsterAttributes()
-                .add(Attributes.MAX_HEALTH, 70.0)
+                .add(Attributes.MAX_HEALTH, 36.0)
                 .add(Attributes.MOVEMENT_SPEED, 0.34)
-                .add(Attributes.ATTACK_DAMAGE, 7.0)
-                .add(Attributes.ARMOR, 8.0)
+                .add(Attributes.ATTACK_DAMAGE, 3.5)
+                .add(Attributes.ARMOR, 2.0)
                 .add(Attributes.FOLLOW_RANGE, 64.0)
-                .add(Attributes.KNOCKBACK_RESISTANCE, 0.25);
+                .add(Attributes.KNOCKBACK_RESISTANCE, 0.15);
     }
 
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
         this.goalSelector.addGoal(1, new OpenDoorGoal(this, false));
-        this.goalSelector.addGoal(3, new MeleeAttackGoal(this, 1.18, true) {
+        this.goalSelector.addGoal(3, new MeleeAttackGoal(this, 1.16, true) {
             @Override
             public boolean canUse() {
                 return behaviorMode >= MODE_COMBAT && super.canUse();
@@ -107,7 +125,7 @@ public class PaleRivalEntity extends Monster {
                 return behaviorMode == MODE_GUARDING_ENCLAVE && super.canUse();
             }
         });
-        this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 48.0F));
+        this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 40.0F));
         this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
 
         this.targetSelector.addGoal(1, new HurtByTargetGoal(this));
@@ -120,64 +138,126 @@ public class PaleRivalEntity extends Monster {
     }
 
     public void configureFromState(PaleRivalState state, int mode) {
-        this.behaviorMode = mode;
-        this.rivalTier = Math.max(1, Math.min(3, state.getTier()));
-        this.healCharges = 1 + this.rivalTier;
-        this.setCustomName(Component.literal(state.getRivalName()).withStyle(ChatFormatting.GOLD));
-        this.setCustomNameVisible(mode >= MODE_COMBAT);
+        configureFromState(state, mode, false);
+    }
 
-        double maxHp = 60.0 + (this.rivalTier * 20.0);
+    public void configureFromState(PaleRivalState state, int mode, boolean lieutenant) {
+        this.behaviorMode = mode;
+        this.enclaveLieutenant = lieutenant;
+        this.rivalTier = Math.max(1, Math.min(4, state.getTier()));
+        this.healCharges = lieutenant ? Math.max(0, rivalTier - 1) : rivalTier;
+        this.flickerCooldown = 100 + this.random.nextInt(140);
+
+        if (lieutenant) {
+            this.setCustomName(Component.literal("Pale Shadow").withStyle(ChatFormatting.GRAY));
+            this.setCustomNameVisible(false);
+        } else {
+            this.setCustomName(Component.literal(state.getRivalName()).withStyle(ChatFormatting.GOLD));
+            this.setCustomNameVisible(mode >= MODE_COMBAT);
+        }
+
+        // Exact 4-tier scaling: Tier 1 (Wood/No Shield) -> Tier 2 (Iron) -> Tier 3 (Diamond) -> Tier 4 (Netherite)
+        double maxHp = switch (rivalTier) {
+            case 1 -> lieutenant ? 24.0 : 32.0;
+            case 2 -> lieutenant ? 36.0 : 50.0;
+            case 3 -> lieutenant ? 52.0 : 72.0;
+            default -> lieutenant ? 68.0 : 96.0;
+        };
+        double dmg = switch (rivalTier) {
+            case 1 -> 3.0;
+            case 2 -> 5.0;
+            case 3 -> 7.0;
+            default -> 9.0;
+        };
+        double armor = switch (rivalTier) {
+            case 1 -> 1.0;
+            case 2 -> 5.0;
+            case 3 -> 9.0;
+            default -> 13.0;
+        };
+
         if (this.getAttribute(Attributes.MAX_HEALTH) != null) {
             this.getAttribute(Attributes.MAX_HEALTH).setBaseValue(maxHp);
             this.setHealth((float) maxHp);
         }
         if (this.getAttribute(Attributes.ATTACK_DAMAGE) != null) {
-            this.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(6.0 + this.rivalTier * 1.5);
+            this.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(dmg);
         }
         if (this.getAttribute(Attributes.ARMOR) != null) {
-            this.getAttribute(Attributes.ARMOR).setBaseValue(6.0 + this.rivalTier * 3.0);
+            this.getAttribute(Attributes.ARMOR).setBaseValue(armor);
         }
 
-        equipTierAndStolenGear(state);
+        equipTierAndStolenGear(state, lieutenant);
         applyCombatAdaptations(state.getCombatMemory());
     }
 
-    private void equipTierAndStolenGear(PaleRivalState state) {
-        ItemStack defaultWeapon = switch (rivalTier) {
-            case 3 -> new ItemStack(Items.NETHERITE_SWORD);
-            case 2 -> new ItemStack(Items.DIAMOND_SWORD);
-            default -> new ItemStack(Items.IRON_SWORD);
-        };
-        this.setItemSlot(EquipmentSlot.MAINHAND, defaultWeapon);
-        this.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
-        this.setDropChance(EquipmentSlot.MAINHAND, 0.08f);
-        this.setDropChance(EquipmentSlot.OFFHAND, 0.0f);
+    private void equipTierAndStolenGear(PaleRivalState state, boolean lieutenant) {
+        // Clear slots cleanly before equipping
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            this.setItemSlot(slot, ItemStack.EMPTY);
+        }
 
-        // Equip weapons or armor stolen from the player so you literally fight your own loot!
-        List<ItemStack> vault = state.getStolenVault();
-        for (ItemStack stack : vault) {
-            if (stack.getItem() instanceof SwordItem || stack.getItem() instanceof AxeItem) {
-                this.setItemSlot(EquipmentSlot.MAINHAND, stack.copyWithCount(1));
-                this.setDropChance(EquipmentSlot.MAINHAND, 1.0f);
-                break;
+        // Tier 1: Wooden Sword & NO shield!
+        // Tier 2: Iron Sword + Shield + Iron Chestplate
+        // Tier 3: Diamond Sword + Shield + Diamond Chestplate/Boots
+        // Tier 4: Netherite Sword + Shield + Netherite Chestplate/Leggings/Boots
+        switch (rivalTier) {
+            case 1 -> {
+                this.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.WOODEN_SWORD));
+                this.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+            }
+            case 2 -> {
+                this.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+                this.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+                this.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+            }
+            case 3 -> {
+                this.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIAMOND_SWORD));
+                this.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+                this.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.DIAMOND_CHESTPLATE));
+                this.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.DIAMOND_BOOTS));
+            }
+            default -> {
+                this.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.NETHERITE_SWORD));
+                this.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+                this.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.NETHERITE_CHESTPLATE));
+                this.setItemSlot(EquipmentSlot.LEGS, new ItemStack(Items.NETHERITE_LEGGINGS));
+                this.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.NETHERITE_BOOTS));
             }
         }
-        for (ItemStack stack : vault) {
-            if (stack.getItem() instanceof ArmorItem) {
-                EquipmentSlot slot = this.getEquipmentSlotForItem(stack);
-                if (slot.isArmor() && this.getItemBySlot(slot).isEmpty()) {
-                    this.setItemSlot(slot, stack.copyWithCount(1));
-                    this.setDropChance(slot, 1.0f);
+        this.setDropChance(EquipmentSlot.MAINHAND, 0.08f);
+        this.setDropChance(EquipmentSlot.OFFHAND, 0.0f);
+        this.setDropChance(EquipmentSlot.CHEST, 0.06f);
+        this.setDropChance(EquipmentSlot.LEGS, 0.06f);
+        this.setDropChance(EquipmentSlot.FEET, 0.06f);
+
+        // Named Rival Leader flexes weapons or armor stolen directly from the player!
+        if (!lieutenant) {
+            List<ItemStack> vault = state.getStolenVault();
+            for (ItemStack stack : vault) {
+                if (stack.getItem() instanceof SwordItem || stack.getItem() instanceof AxeItem) {
+                    this.setItemSlot(EquipmentSlot.MAINHAND, stack.copyWithCount(1));
+                    this.setDropChance(EquipmentSlot.MAINHAND, 1.0f);
+                    break;
+                }
+            }
+            for (ItemStack stack : vault) {
+                if (stack.getItem() instanceof ArmorItem) {
+                    EquipmentSlot slot = this.getEquipmentSlotForItem(stack);
+                    if (slot.isArmor()) {
+                        this.setItemSlot(slot, stack.copyWithCount(1));
+                        this.setDropChance(slot, 1.0f);
+                    }
                 }
             }
         }
     }
 
     private void applyCombatAdaptations(CombatMemory memory) {
-        if (memory.hasFireAdaptation()) {
+        if (memory.hasFireAdaptation() && rivalTier >= 2) {
             this.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 6000, 0, false, true));
         }
-        if (memory.hasEnvironmentAdaptation()) {
+        if (memory.hasEnvironmentAdaptation() && rivalTier >= 2) {
             this.addEffect(new MobEffectInstance(MobEffects.DOLPHINS_GRACE, 6000, 0, false, false));
         }
     }
@@ -194,23 +274,23 @@ public class PaleRivalEntity extends Monster {
     public void tick() {
         super.tick();
 
-        // Ambient dark supernatural ash & pale ember particles
+        // Ambient dark supernatural ash & faint eerie ember particles
         if (this.level().isClientSide) {
             if (this.random.nextInt(4) == 0) {
                 this.level().addParticle(
                         ParticleTypes.SMOKE,
-                        this.getX() + (this.random.nextDouble() - 0.5) * 0.6,
-                        this.getY() + 0.3 + this.random.nextDouble() * 1.4,
-                        this.getZ() + (this.random.nextDouble() - 0.5) * 0.6,
+                        this.getX() + (this.random.nextDouble() - 0.5) * 0.55,
+                        this.getY() + 0.3 + this.random.nextDouble() * 1.3,
+                        this.getZ() + (this.random.nextDouble() - 0.5) * 0.55,
                         0.0, 0.02, 0.0
                 );
             }
-            if (this.random.nextInt(14) == 0) {
+            if (this.random.nextInt(12) == 0) {
                 this.level().addParticle(
                         ParticleTypes.SOUL_FIRE_FLAME,
-                        this.getX() + (this.random.nextDouble() - 0.5) * 0.4,
-                        this.getY() + 1.55,
-                        this.getZ() + (this.random.nextDouble() - 0.5) * 0.4,
+                        this.getX() + (this.random.nextDouble() - 0.5) * 0.35,
+                        this.getY() + (this.isShiftKeyDown() ? 1.25 : 1.55),
+                        this.getZ() + (this.random.nextDouble() - 0.5) * 0.35,
                         0.0, 0.01, 0.0
                 );
             }
@@ -232,35 +312,77 @@ public class PaleRivalEntity extends Monster {
         }
 
         switch (behaviorMode) {
-            case MODE_STALKING -> tickStalking(serverLevel);
+            case MODE_STALKING -> tickCloseRangeHorrorStalking(serverLevel);
             case MODE_HEISTING -> tickHeisting(serverLevel);
             default -> tickPvPCombat(serverLevel);
         }
     }
 
-    private void tickStalking(ServerLevel level) {
+    /**
+     * Real close-range horror stalking (~14-24 blocks):
+     * - Physically sneaks / crouches behind trees and corners
+     * - Plays creepy low heartbeat / whisper cues
+     * - Randomly vanishes in ash and reappears on another side around ~16-22 blocks
+     * - Dissolves instantly if player locks eyes or rushes close
+     */
+    private void tickCloseRangeHorrorStalking(ServerLevel level) {
         stalkLifeTicks++;
-        Player nearest = level.getNearestPlayer(this, 96.0);
-        if (nearest == null || stalkLifeTicks > 1800) {
+        this.setShiftKeyDown(true);
+        this.setPose(Pose.CROUCHING);
+
+        Player nearest = level.getNearestPlayer(this, 64.0);
+        if (nearest == null || stalkLifeTicks > 1200) {
             vanishInAsh(level, false);
             return;
         }
 
-        this.getLookControl().setLookAt(nearest, 30.0f, 30.0f);
+        this.getLookControl().setLookAt(nearest, 35.0f, 35.0f);
         double dist = this.distanceTo(nearest);
 
-        if (dist < 22.0) {
-            // Player rushed the stalker — vanish dramatically!
-            vanishInAsh(level, true);
+        // Creepy slow crouch-creep closer if player drifted past 24 blocks
+        if (dist > 23.0) {
+            this.getNavigation().moveTo(nearest, 0.72);
+        } else {
+            this.getNavigation().stop();
+        }
+
+        // Periodic eerie horror heartbeat when lurking right around ~20 blocks
+        if (this.tickCount % 70 == 0 && dist < 28.0) {
+            level.playSound(null, nearest.blockPosition(), SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, 0.65f, 0.85f);
+        }
+
+        // Random horror blink-vanish & reappear on another side (15-22 blocks away)
+        flickerCooldown--;
+        if (flickerCooldown <= 0) {
+            flickerCooldown = 110 + this.random.nextInt(150);
+            if (this.random.nextInt(3) == 0) {
+                // Sometimes vanishes completely after giving the player chills!
+                vanishInAsh(level, true);
+                return;
+            } else {
+                // Flicker vanish and relocate to a new lurking angle 15-22 blocks away!
+                relocateStalkerAround(level, nearest);
+                return;
+            }
+        }
+
+        // If player rushes inside 9 blocks — either vanish OR lunge into a quick challenge fight!
+        if (dist < 9.5) {
+            if (this.random.nextInt(3) == 0) {
+                enterChallengeSkirmish(level, nearest);
+            } else {
+                vanishInAsh(level, true);
+            }
             return;
         }
 
-        if (isPlayerStaringAtMe(nearest) && dist < 72.0) {
+        // If player locks eyes directly on the crouching stalker for ~0.8s -> creepy chime + vanish!
+        if (isPlayerStaringAtMe(nearest) && dist < 36.0) {
             stareTicks++;
             if (stareTicks == 1) {
-                level.playSound(null, nearest.blockPosition(), SoundEvents.WARDEN_NEARBY_CLOSE, SoundSource.HOSTILE, 0.7f, 0.7f);
+                level.playSound(null, nearest.blockPosition(), SoundEvents.WARDEN_NEARBY_CLOSE, SoundSource.HOSTILE, 0.85f, 0.65f);
             }
-            if (stareTicks >= 22) {
+            if (stareTicks >= 15) {
                 vanishInAsh(level, true);
             }
         } else if (stareTicks > 0) {
@@ -268,25 +390,74 @@ public class PaleRivalEntity extends Monster {
         }
     }
 
+    private void relocateStalkerAround(ServerLevel level, Player target) {
+        level.sendParticles(ParticleTypes.LARGE_SMOKE, this.getX(), this.getY() + 0.9, this.getZ(), 20, 0.35, 0.7, 0.35, 0.02);
+        for (int attempt = 0; attempt < 12; attempt++) {
+            // Bias behind or to the flank of the player's gaze so they spot it when turning!
+            Vec3 look = target.getViewVector(1.0f);
+            double behindYaw = Math.atan2(look.z, look.x) + Math.PI + (this.random.nextDouble() - 0.5) * 2.1;
+            double dist = 15.0 + this.random.nextDouble() * 8.0;
+            int x = target.blockPosition().getX() + (int) Math.round(Math.cos(behindYaw) * dist);
+            int z = target.blockPosition().getZ() + (int) Math.round(Math.sin(behindYaw) * dist);
+            if (!level.isLoaded(new BlockPos(x, target.blockPosition().getY(), z))) continue;
+            int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            BlockPos dest = new BlockPos(x, y, z);
+            if (y > level.getMinY() + 4 && !level.getBlockState(dest.below()).liquid()) {
+                this.teleportTo(x + 0.5, y, z + 0.5);
+                level.sendParticles(ParticleTypes.SMOKE, x + 0.5, y + 0.9, z + 0.5, 14, 0.3, 0.6, 0.3, 0.02);
+                level.playSound(null, dest, SoundEvents.SCULK_CLICKING, SoundSource.HOSTILE, 0.55f, 0.6f);
+                return;
+            }
+        }
+    }
+
+    private void enterChallengeSkirmish(ServerLevel level, Player player) {
+        this.setShiftKeyDown(false);
+        this.setPose(Pose.STANDING);
+        this.behaviorMode = MODE_CHALLENGE;
+        this.challengeTicks = 0;
+        this.setTarget(player);
+        this.setCustomNameVisible(true);
+        level.playSound(null, this.blockPosition(), SoundEvents.ENDERMAN_SCREAM, SoundSource.HOSTILE, 0.85f, 0.65f);
+        if (player instanceof ServerPlayer sp) {
+            sp.sendSystemMessage(
+                    Component.literal("[" + this.getName().getString() + "] \"Caught me lurking? Show me what you've got!\"")
+                            .withStyle(ChatFormatting.GOLD, ChatFormatting.ITALIC)
+            );
+        }
+    }
+
     private void tickHeisting(ServerLevel level) {
         stalkLifeTicks++;
+        this.setShiftKeyDown(true);
+        this.setPose(Pose.CROUCHING);
+
         if (stalkLifeTicks > 1600) {
             vanishInAsh(level, false);
             return;
         }
 
-        Player nearest = level.getNearestPlayer(this, 20.0);
+        // Snatch valuable dropped items on the ground while sneaking through the area!
+        HeistHelper.snatchNearbyDroppedItems(level, this, 10.0);
+
+        Player nearest = level.getNearestPlayer(this, 18.0);
         if (nearest != null && this.hasLineOfSight(nearest) && this.distanceTo(nearest) < 12.0) {
-            // Caught red-handed! Switch into PvP defense or escape
-            this.behaviorMode = MODE_COMBAT;
-            this.setTarget(nearest);
-            this.setCustomNameVisible(true);
-            level.playSound(null, this.blockPosition(), SoundEvents.ENDERMAN_SCREAM, SoundSource.HOSTILE, 0.9f, 0.65f);
+            // Caught red-handed! Sometimes fight as a brief challenge then taunt & flee!
+            if (this.random.nextBoolean()) {
+                enterChallengeSkirmish(level, nearest);
+            } else {
+                this.setShiftKeyDown(false);
+                this.setPose(Pose.STANDING);
+                this.behaviorMode = MODE_COMBAT;
+                this.setTarget(nearest);
+                this.setCustomNameVisible(true);
+                level.playSound(null, this.blockPosition(), SoundEvents.ENDERMAN_SCREAM, SoundSource.HOSTILE, 0.9f, 0.65f);
+            }
             return;
         }
 
         if (heistTargetPos == null) {
-            heistTargetPos = HeistHelper.findNearbyLootTarget(level, this.blockPosition(), 24);
+            heistTargetPos = HeistHelper.findNearbyLootTarget(level, this.blockPosition(), 26);
             if (heistTargetPos == null) {
                 vanishInAsh(level, false);
                 return;
@@ -295,19 +466,24 @@ public class PaleRivalEntity extends Monster {
 
         double distSq = this.blockPosition().distSqr(heistTargetPos);
         if (distSq <= 6.25) {
-            HeistHelper.attemptHeistAt(level, this, heistTargetPos, 1 + rivalTier);
+            HeistHelper.attemptHeistAt(level, this, heistTargetPos, Math.min(3, 1 + rivalTier));
             vanishInAsh(level, false);
         } else {
             this.getNavigation().moveTo(
                     heistTargetPos.getX() + 0.5,
                     heistTargetPos.getY(),
                     heistTargetPos.getZ() + 0.5,
-                    1.08
+                    1.06
             );
         }
     }
 
     private void tickPvPCombat(ServerLevel level) {
+        if (this.isShiftKeyDown()) {
+            this.setShiftKeyDown(false);
+            this.setPose(Pose.STANDING);
+        }
+
         LivingEntity target = this.getTarget();
         if (target == null || !target.isAlive()) return;
 
@@ -315,13 +491,30 @@ public class PaleRivalEntity extends Monster {
         CombatMemory memory = state.getCombatMemory();
         double dist = this.distanceTo(target);
 
-        // 1. Tactical Shield Blocking vs Bows/Crossbows or close melee swings
-        if (this.getOffhandItem().is(Items.SHIELD) && !this.isUsingItem()) {
+        // Challenge skirmish: fight briefly (~10-14s or until <62% HP), then taunt and bolt away!
+        if (this.behaviorMode == MODE_CHALLENGE) {
+            challengeTicks++;
+            if ((challengeTicks > 240 || this.getHealth() < this.getMaxHealth() * 0.62f)
+                    && !state.isInsideEnderSnare(this.blockPosition(), level.getGameTime())) {
+                if (target instanceof ServerPlayer sp) {
+                    String line = CHALLENGE_TAUNTS[this.random.nextInt(CHALLENGE_TAUNTS.length)];
+                    sp.sendSystemMessage(
+                            Component.literal("[" + state.getRivalName() + "] \"" + line + "\"")
+                                    .withStyle(ChatFormatting.GOLD, ChatFormatting.ITALIC)
+                    );
+                }
+                vanishInAsh(level, true);
+                return;
+            }
+        }
+
+        // 1. Tactical Shield Blocking (Tier 2+ ONLY — Tier 1 has NO shield!)
+        if (rivalTier >= 2 && this.getOffhandItem().is(Items.SHIELD) && !this.isUsingItem()) {
             boolean targetAimingRanged = target.isUsingItem()
                     && (target.getUseItem().getItem() instanceof BowItem || target.getUseItem().getItem() instanceof CrossbowItem);
             if (targetAimingRanged || (dist < 4.5 && target.swinging && this.random.nextInt(4) == 0)) {
                 this.startUsingItem(InteractionHand.OFF_HAND);
-                shieldHoldTicks = targetAimingRanged ? 32 : 16;
+                shieldHoldTicks = targetAimingRanged ? 30 : 14;
             }
         }
 
@@ -329,46 +522,47 @@ public class PaleRivalEntity extends Monster {
         if (dist > 2.2 && dist < 8.5) {
             if (strafeFlipCooldown <= 0) {
                 strafeDir = -strafeDir;
-                strafeFlipCooldown = 25 + this.random.nextInt(35);
+                strafeFlipCooldown = 24 + this.random.nextInt(32);
             }
             this.getMoveControl().strafe(dist < 3.4 ? -0.35f : 0.45f, strafeDir * 0.65f);
             this.lookAt(target, 30.0f, 30.0f);
         }
 
-        // 3. Drink Healing Potion behind cover when below 48% HP
-        if (this.getHealth() < this.getMaxHealth() * 0.48f && healCharges > 0 && healCooldown <= 0) {
+        // 3. Drink Healing Potion behind cover when below 45% HP
+        if (this.getHealth() < this.getMaxHealth() * 0.45f && healCharges > 0 && healCooldown <= 0) {
             healCharges--;
-            healCooldown = 140;
-            this.heal(10.0f + rivalTier * 2.0f);
-            this.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 80, 1));
+            healCooldown = 150;
+            this.heal(6.0f + rivalTier * 2.5f);
+            this.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 70, 0));
             level.playSound(null, this.blockPosition(), SoundEvents.GENERIC_DRINK.value(), SoundSource.HOSTILE, 1.0f, 0.9f);
-            level.sendParticles(ParticleTypes.HEART, this.getX(), this.getY() + 1.6, this.getZ(), 6, 0.35, 0.35, 0.35, 0.05);
+            level.sendParticles(ParticleTypes.HEART, this.getX(), this.getY() + 1.6, this.getZ(), 5, 0.35, 0.35, 0.35, 0.05);
         }
 
-        // 4. Smoke-Bomb Evade if player is overwhelming in close melee (or adapted to melee)
-        if ((memory.hasMeleeAdaptation() || rivalTier >= 2) && dist < 4.2 && this.getHealth() < this.getMaxHealth() * 0.65f && smokeCooldown <= 0) {
+        // 4. Smoke-Bomb Evade (Tier 2+ or melee-adapted)
+        if ((memory.hasMeleeAdaptation() || rivalTier >= 3) && dist < 4.2 && this.getHealth() < this.getMaxHealth() * 0.65f && smokeCooldown <= 0) {
             smokeCooldown = 220;
-            level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, this.getX(), this.getY() + 0.8, this.getZ(), 28, 1.2, 0.8, 1.2, 0.04);
+            level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, this.getX(), this.getY() + 0.8, this.getZ(), 26, 1.2, 0.8, 1.2, 0.04);
             level.playSound(null, this.blockPosition(), SoundEvents.FIRE_EXTINGUISH, SoundSource.HOSTILE, 0.9f, 0.7f);
             if (target instanceof ServerPlayer sp) {
-                sp.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 45, 0));
+                sp.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 40, 0));
             }
-            Vec3 away = this.position().subtract(target.position()).normalize().scale(0.85);
-            this.setDeltaMovement(away.x, 0.38, away.z);
+            Vec3 away = this.position().subtract(target.position()).normalize().scale(0.8);
+            this.setDeltaMovement(away.x, 0.36, away.z);
         }
 
-        // 5. Ender Pearl Flank when player tries to kite at range
-        if ((memory.hasRangedAdaptation() || dist > 15.0) && dist < 42.0 && pearlCooldown <= 0 && !state.isInsideEnderSnare(this.blockPosition(), level.getGameTime())) {
-            pearlCooldown = 180;
+        // 5. Ender Pearl Flank (Tier 2+ or ranged-adapted)
+        if ((memory.hasRangedAdaptation() || (rivalTier >= 2 && dist > 15.0)) && dist < 40.0 && pearlCooldown <= 0
+                && !state.isInsideEnderSnare(this.blockPosition(), level.getGameTime())) {
+            pearlCooldown = 190;
             Vec3 side = target.position().add((this.random.nextDouble() - 0.5) * 4.0, 0.2, (this.random.nextDouble() - 0.5) * 4.0);
-            level.sendParticles(ParticleTypes.PORTAL, this.getX(), this.getY() + 1.0, this.getZ(), 20, 0.4, 0.8, 0.4, 0.15);
+            level.sendParticles(ParticleTypes.PORTAL, this.getX(), this.getY() + 1.0, this.getZ(), 18, 0.4, 0.8, 0.4, 0.15);
             this.teleportTo(side.x, side.y, side.z);
             level.playSound(null, this.blockPosition(), SoundEvents.ENDERMAN_TELEPORT, SoundSource.HOSTILE, 1.0f, 0.85f);
-            level.sendParticles(ParticleTypes.PORTAL, this.getX(), this.getY() + 1.0, this.getZ(), 20, 0.4, 0.8, 0.4, 0.15);
+            level.sendParticles(ParticleTypes.PORTAL, this.getX(), this.getY() + 1.0, this.getZ(), 18, 0.4, 0.8, 0.4, 0.15);
         }
 
-        // 6. Low-HP Tactical Retreat (<22% HP) — blocked if player deployed an Ender Snare!
-        if (!escaped && this.behaviorMode == MODE_COMBAT && this.getHealth() < this.getMaxHealth() * 0.22f && pearlCooldown <= 60) {
+        // 6. Low-HP Tactical Retreat (<20% HP, named Rival only in open ambushes, blocked by Ender Snare!)
+        if (!enclaveLieutenant && !escaped && this.behaviorMode == MODE_COMBAT && this.getHealth() < this.getMaxHealth() * 0.20f && pearlCooldown <= 50) {
             if (state.isInsideEnderSnare(this.blockPosition(), level.getGameTime())) {
                 if (target instanceof ServerPlayer sp && this.tickCount % 40 == 0) {
                     sp.displayClientMessage(Component.literal("Your Ender Snare blocks the Pale Rival's escape!").withStyle(ChatFormatting.LIGHT_PURPLE), true);
@@ -389,14 +583,14 @@ public class PaleRivalEntity extends Monster {
         double dist = toMe.length();
         if (dist < 0.01) return true;
         double dot = look.dot(toMe.normalize());
-        return dot > 1.0 - (0.045 / Math.max(1.0, dist * 0.08)) && player.hasLineOfSight(this);
+        return dot > 1.0 - (0.055 / Math.max(1.0, dist * 0.07)) && player.hasLineOfSight(this);
     }
 
     private void vanishInAsh(ServerLevel level, boolean dramatic) {
-        level.sendParticles(ParticleTypes.LARGE_SMOKE, this.getX(), this.getY() + 1.0, this.getZ(), 35, 0.5, 1.0, 0.5, 0.04);
+        level.sendParticles(ParticleTypes.LARGE_SMOKE, this.getX(), this.getY() + 1.0, this.getZ(), 34, 0.5, 1.0, 0.5, 0.04);
         level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, this.getX(), this.getY() + 1.1, this.getZ(), 18, 0.4, 0.8, 0.4, 0.03);
         if (dramatic) {
-            level.playSound(null, this.blockPosition(), SoundEvents.ENDERMAN_TELEPORT, SoundSource.HOSTILE, 1.0f, 0.55f);
+            level.playSound(null, this.blockPosition(), SoundEvents.ENDERMAN_TELEPORT, SoundSource.HOSTILE, 0.95f, 0.55f);
         }
         PaleRivalState state = PaleRivalState.get(level);
         if (this.getUUID().equals(state.getActiveRivalUuid())) {
@@ -408,7 +602,6 @@ public class PaleRivalEntity extends Monster {
     @Override
     public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
         PaleRivalState state = PaleRivalState.get(level);
-        // Record player combat pattern for Nemesis adaptive learning
         if (source.is(DamageTypeTags.IS_FIRE)) {
             state.getCombatMemory().recordDamage("fire", amount);
             state.setDirty();
@@ -423,11 +616,12 @@ public class PaleRivalEntity extends Monster {
             state.setDirty();
         }
 
-        // If hit while stalking or heisting, snap straight into smart PvP mode
         if (this.behaviorMode < MODE_COMBAT && source.getEntity() instanceof LivingEntity attacker) {
+            this.setShiftKeyDown(false);
+            this.setPose(Pose.STANDING);
             this.behaviorMode = MODE_COMBAT;
             this.setTarget(attacker);
-            this.setCustomNameVisible(true);
+            if (!enclaveLieutenant) this.setCustomNameVisible(true);
         }
 
         return super.hurtServer(level, source, amount);
@@ -437,20 +631,78 @@ public class PaleRivalEntity extends Monster {
     public void die(DamageSource cause) {
         super.die(cause);
         if (this.level() instanceof ServerLevel serverLevel) {
-            PaleRivalState state = PaleRivalState.get(serverLevel);
-            // Always drop the Pale Mask trophy & a fresh Calling Card pointing to the Enclave
-            this.spawnAtLocation(serverLevel, new ItemStack(ModItems.PALE_MASK));
-            this.spawnAtLocation(serverLevel, HeistHelper.createCallingCard(state, this.blockPosition(), state.getEnclavePos(), this.random.nextInt(5)));
+            if (enclaveLieutenant) {
+                // Pale Shadow village guards drop smaller trophy spoils
+                this.spawnAtLocation(serverLevel, new ItemStack(Items.ENDER_PEARL, 1 + this.random.nextInt(2)));
+                if (rivalTier >= 2) {
+                    this.spawnAtLocation(serverLevel, new ItemStack(Items.DIAMOND, 1));
+                }
+                if (this.random.nextInt(3) == 0) {
+                    this.spawnAtLocation(serverLevel, new ItemStack(ModItems.ENDER_SNARE, 1));
+                }
+                return;
+            }
 
+            PaleRivalState state = PaleRivalState.get(serverLevel);
+
+            // Guaranteed Trophy + Directional Calling Card
+            this.spawnAtLocation(serverLevel, new ItemStack(ModItems.PALE_MASK));
+            this.spawnAtLocation(serverLevel, HeistHelper.createCallingCard(state, this.blockPosition(), state.getEnclavePos(), this.random.nextInt(7)));
+
+            // Special Tiered Boss Loot Drops!
+            dropSpecialBossLoot(serverLevel);
+
+            String fallenName = state.getRivalName();
+            String nextGear = switch (Math.min(4, rivalTier + 1)) {
+                case 2 -> "Iron";
+                case 3 -> "Diamond";
+                default -> "Netherite";
+            };
             state.recordRivalDefeated(serverLevel.getGameTime(), this.random);
+
             for (ServerPlayer player : serverLevel.players()) {
                 if (player.blockPosition().closerThan(this.blockPosition(), 128.0)) {
                     player.sendSystemMessage(
-                            Component.literal("[Pale Shadow] " + state.getRivalName()
-                                    + " has fallen — claim their Pale Mask and raid the Hollow Enclave Vault. A stronger rival will rise in 2 days unless banished.")
+                            Component.literal("[Pale Shadow] " + fallenName + " (Tier " + rivalTier + " "
+                                    + state.getTierMaterialName() + ") has fallen! Claim their spoils and raid the Hollow Enclave. "
+                                    + "In 2 days a stronger " + nextGear + "-tier Rival will rise unless permanently banished.")
                                     .withStyle(ChatFormatting.GOLD)
                     );
                 }
+            }
+        }
+    }
+
+    private void dropSpecialBossLoot(ServerLevel level) {
+        switch (rivalTier) {
+            case 1 -> {
+                this.spawnAtLocation(level, new ItemStack(Items.IRON_INGOT, 3 + this.random.nextInt(3)));
+                this.spawnAtLocation(level, new ItemStack(Items.ENDER_PEARL, 2));
+                this.spawnAtLocation(level, new ItemStack(Items.GOLDEN_APPLE, 1));
+                this.spawnAtLocation(level, new ItemStack(ModItems.WARD_LOCK, 1));
+            }
+            case 2 -> {
+                this.spawnAtLocation(level, new ItemStack(Items.DIAMOND, 2 + this.random.nextInt(2)));
+                this.spawnAtLocation(level, new ItemStack(Items.ENDER_PEARL, 4));
+                this.spawnAtLocation(level, new ItemStack(Items.GOLDEN_APPLE, 2));
+                this.spawnAtLocation(level, new ItemStack(ModItems.ENDER_SNARE, 1));
+                this.spawnAtLocation(level, new ItemStack(Items.AMETHYST_SHARD, 4));
+            }
+            case 3 -> {
+                this.spawnAtLocation(level, new ItemStack(Items.DIAMOND, 4 + this.random.nextInt(3)));
+                this.spawnAtLocation(level, new ItemStack(Items.NETHERITE_SCRAP, 1 + this.random.nextInt(2)));
+                this.spawnAtLocation(level, new ItemStack(Items.GOLDEN_APPLE, 2));
+                this.spawnAtLocation(level, new ItemStack(Items.ECHO_SHARD, 2));
+                this.spawnAtLocation(level, new ItemStack(Items.TOTEM_OF_UNDYING, 1));
+                this.spawnAtLocation(level, new ItemStack(ModItems.ENDER_SNARE, 2));
+            }
+            default -> {
+                this.spawnAtLocation(level, new ItemStack(Items.NETHERITE_INGOT, 1));
+                this.spawnAtLocation(level, new ItemStack(Items.DIAMOND, 6 + this.random.nextInt(3)));
+                this.spawnAtLocation(level, new ItemStack(Items.ENCHANTED_GOLDEN_APPLE, 1));
+                this.spawnAtLocation(level, new ItemStack(Items.TOTEM_OF_UNDYING, 1));
+                this.spawnAtLocation(level, new ItemStack(Items.ECHO_SHARD, 4));
+                this.spawnAtLocation(level, new ItemStack(ModItems.ENDER_SNARE, 2));
             }
         }
     }
@@ -460,6 +712,7 @@ public class PaleRivalEntity extends Monster {
         super.addAdditionalSaveData(tag);
         tag.putInt("behaviorMode", behaviorMode);
         tag.putInt("rivalTier", rivalTier);
+        tag.putBoolean("enclaveLieutenant", enclaveLieutenant);
         tag.putInt("healCharges", healCharges);
         if (heistTargetPos != null) tag.putLong("heistTargetPos", heistTargetPos.asLong());
     }
@@ -468,7 +721,8 @@ public class PaleRivalEntity extends Monster {
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         this.behaviorMode = tag.getInt("behaviorMode");
-        this.rivalTier = Math.max(1, tag.getInt("rivalTier"));
+        this.rivalTier = Math.max(1, Math.min(4, tag.getInt("rivalTier")));
+        this.enclaveLieutenant = tag.getBoolean("enclaveLieutenant");
         this.healCharges = tag.getInt("healCharges");
         if (tag.contains("heistTargetPos")) this.heistTargetPos = BlockPos.of(tag.getLong("heistTargetPos"));
     }

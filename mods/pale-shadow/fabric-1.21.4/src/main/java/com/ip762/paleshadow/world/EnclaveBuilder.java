@@ -5,14 +5,18 @@ import com.ip762.paleshadow.entity.NightPilfererEntity;
 import com.ip762.paleshadow.entity.PaleRivalEntity;
 import com.ip762.paleshadow.entity.ShadowScoutEntity;
 import com.ip762.paleshadow.registry.ModEntities;
+import com.ip762.paleshadow.registry.ModItems;
 import com.ip762.paleshadow.state.PaleRivalState;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DispenserBlock;
+import net.minecraft.world.level.block.TripWireHookBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -20,16 +24,17 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import java.util.List;
 
 /**
- * Generates the Hollow Enclave — the Rival's eerie dark village built from
- * deepslate, dark oak, soul lanterns, lookout towers, cottages, palisade walls,
- * and a central Vault Sanctum holding 100% of every item stolen from the player.
+ * Generates the Hollow Enclave — a large, sprawling dark village (double-size settlement)
+ * defended by ~5 Pale Shadows (1 Rival Leader + 4 Pale Shadow Lieutenants), Shadow Scouts,
+ * Enclave Wardens, and Night Pilferers, featuring a Desert-Temple-style sunken multi-trap
+ * Vault Sanctum packed with valuable treasure and 100% of stolen player loot.
  */
 public final class EnclaveBuilder {
     private EnclaveBuilder() {
     }
 
     public static BlockPos ensureEnclaveExists(ServerLevel level, PaleRivalState state, BlockPos playerOrigin) {
-        int desiredTier = Math.max(1, Math.min(3, state.getTier()));
+        int desiredTier = Math.max(1, Math.min(4, state.getTier()));
         if (state.getEnclavePos() != null && state.getBuiltEnclaveTier() >= desiredTier) {
             syncVaultContents(level, state);
             return state.getEnclavePos();
@@ -43,121 +48,255 @@ public final class EnclaveBuilder {
     }
 
     public static BlockPos buildEnclaveAt(ServerLevel level, PaleRivalState state, BlockPos rawCenter, int tier) {
-        int clampedTier = Math.max(1, Math.min(3, tier));
+        int clampedTier = Math.max(1, Math.min(4, tier));
         int groundY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, rawCenter.getX(), rawCenter.getZ());
-        if (groundY < level.getMinY() + 10) groundY = 66;
+        if (groundY < level.getMinY() + 14) groundY = 70;
         BlockPos center = new BlockPos(rawCenter.getX(), groundY, rawCenter.getZ());
 
-        int radius = clampedTier == 1 ? 10 : (clampedTier == 2 ? 15 : 19);
+        // Double-size sprawling dark village radius: 20 (T1), 25 (T2), 30 (T3/T4)
+        int radius = clampedTier == 1 ? 20 : (clampedTier == 2 ? 25 : 30);
 
-        // 1. Level plaza & weathered deepslate / coarse-dirt streets
+        // 1. Level village terrain, cobbled deepslate avenues, and coarse-dirt yards
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
                 double dist = Math.hypot(dx, dz);
                 if (dist > radius + 0.5) continue;
 
                 BlockPos floor = center.offset(dx, -1, dz);
-                // Fill support beneath overhangs
-                for (int down = 1; down <= 5; down++) {
+                for (int down = 1; down <= 6; down++) {
                     BlockPos below = floor.below(down);
                     if (level.getBlockState(below).isAir() || level.getBlockState(below).liquid()) {
                         level.setBlockAndUpdate(below, Blocks.COBBLED_DEEPSLATE.defaultBlockState());
                     }
                 }
-                // Clear air above plaza
-                for (int up = 0; up <= 11; up++) {
+                for (int up = 0; up <= 12; up++) {
                     level.setBlockAndUpdate(center.offset(dx, up, dz), Blocks.AIR.defaultBlockState());
                 }
 
-                boolean isCrossRoad = Math.abs(dx) <= 1 || Math.abs(dz) <= 1;
-                BlockState ground = isCrossRoad
+                boolean isRoad = Math.abs(dx) <= 2 || Math.abs(dz) <= 2 || Math.abs(dist - (radius - 6)) < 1.3;
+                BlockState ground = isRoad
                         ? (level.random.nextInt(4) == 0 ? Blocks.CRACKED_DEEPSLATE_BRICKS.defaultBlockState() : Blocks.DEEPSLATE_BRICKS.defaultBlockState())
                         : (level.random.nextInt(3) == 0 ? Blocks.COARSE_DIRT.defaultBlockState() : Blocks.COBBLED_DEEPSLATE.defaultBlockState());
                 level.setBlockAndUpdate(floor, ground);
             }
         }
 
-        // 2. Central Soul Campfire & Vault Sanctum
-        BlockPos vaultPos = buildVaultSanctum(level, center, clampedTier);
+        // 2. Central Obsidian Vault Sanctum + Desert-Temple-Style Sunken Multi-Trap Treasure Vault!
+        BlockPos stolenVaultChestPos = buildTrappedVaultSanctum(level, center, clampedTier);
 
-        // 3. Dark Village Cottages (more houses as tier rises)
-        buildDarkCottage(level, center.offset(-8, 0, -6));
-        buildDarkCottage(level, center.offset(5, 0, -6));
+        // 3. Sprawling Dark Village Houses (6 to 8 distinct dark cottages + loot barrels)
+        buildDarkCottage(level, center.offset(-14, 0, -13), clampedTier, true);
+        buildDarkCottage(level, center.offset(9, 0, -13), clampedTier, false);
+        buildDarkCottage(level, center.offset(-14, 0, 8), clampedTier, false);
+        buildDarkCottage(level, center.offset(9, 0, 8), clampedTier, true);
+        buildDarkCottage(level, center.offset(-16, 0, -3), clampedTier, false);
+        buildDarkCottage(level, center.offset(11, 0, -3), clampedTier, true);
         if (clampedTier >= 2) {
-            buildDarkCottage(level, center.offset(-9, 0, 5));
-            buildDarkCottage(level, center.offset(6, 0, 5));
+            buildDarkCottage(level, center.offset(-3, 0, -17), clampedTier, true);
+            buildDarkCottage(level, center.offset(-3, 0, 13), clampedTier, false);
         }
 
-        // 4. Scout Watchtowers with Soul Lanterns & Alarm Bells
-        buildWatchtower(level, center.offset(-radius + 3, 0, 0));
-        if (clampedTier >= 2) {
-            buildWatchtower(level, center.offset(radius - 3, 0, 0));
+        // 4. Four Corner Soul-Lantern Watchtowers with Alarm Bells
+        int towerOff = radius - 6;
+        buildWatchtower(level, center.offset(-towerOff, 0, -towerOff));
+        buildWatchtower(level, center.offset(towerOff, 0, -towerOff));
+        buildWatchtower(level, center.offset(-towerOff, 0, towerOff));
+        buildWatchtower(level, center.offset(towerOff, 0, towerOff));
+
+        // 5. Soul-Lantern Street Lamps along the main crossroad avenues
+        for (int p : new int[]{-7, 7, -14, 14}) {
+            if (Math.abs(p) < radius - 3) {
+                placeLanternPost(level, center.offset(p, 0, -3));
+                placeLanternPost(level, center.offset(p, 0, 3));
+                placeLanternPost(level, center.offset(-3, 0, p));
+                placeLanternPost(level, center.offset(3, 0, p));
+            }
         }
 
-        // 5. Soul-Lantern Street Posts
-        int postOffset = 4;
-        placeLanternPost(level, center.offset(-postOffset, 0, -postOffset));
-        placeLanternPost(level, center.offset(postOffset, 0, -postOffset));
-        placeLanternPost(level, center.offset(-postOffset, 0, postOffset));
-        placeLanternPost(level, center.offset(postOffset, 0, postOffset));
+        // 6. Fortified Palisade Perimeter Wall with 4 Arched Gateways
+        buildPalisade(level, center, radius, clampedTier >= 3);
 
-        // 6. Palisade Perimeter Wall (Tier 2 & Tier 3)
-        if (clampedTier >= 2) {
-            buildPalisade(level, center, radius, clampedTier == 3);
-        }
-
-        state.setEnclavePos(center, vaultPos, clampedTier);
-        populateVaultBonusAndStolenLoot(level, state, vaultPos, clampedTier);
+        state.setEnclavePos(center, stolenVaultChestPos, clampedTier);
+        syncVaultContents(level, state);
         populateEnclaveInhabitants(level, state, center, radius, clampedTier);
         return center;
     }
 
-    private static BlockPos buildVaultSanctum(ServerLevel level, BlockPos center, int tier) {
-        // 5x5 central obsidian-trimmed deepslate sanctum with open arched entrance on south
-        int h = tier == 3 ? 6 : 5;
-        for (int dx = -2; dx <= 2; dx++) {
-            for (int dz = -2; dz <= 2; dz++) {
-                boolean edge = Math.abs(dx) == 2 || Math.abs(dz) == 2;
-                boolean corner = Math.abs(dx) == 2 && Math.abs(dz) == 2;
-                boolean door = dz == 2 && dx == 0;
+    /**
+     * Builds the central Vault Sanctum with:
+     * - Trap 1: Entrance Corridor Tripwire + Concealed Arrow Dispensers
+     * - Trap 2: Classic Desert-Temple Sunken Vault Shaft with a central Stone Pressure Plate over a 3x3 TNT charge
+     * - 4 High-Value Vault Treasure Chests (North = 100% stolen player loot, E/W/S = rich enclave treasure!)
+     */
+    private static BlockPos buildTrappedVaultSanctum(ServerLevel level, BlockPos center, int tier) {
+        int h = 6;
+        // Surface Sanctum Hall (7x7) with arched south gateway
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                boolean edge = Math.abs(dx) == 3 || Math.abs(dz) == 3;
+                boolean corner = Math.abs(dx) == 3 && Math.abs(dz) == 3;
+                boolean doorway = dz == 3 && Math.abs(dx) <= 1;
 
                 level.setBlockAndUpdate(center.offset(dx, -1, dz), Blocks.POLISHED_DEEPSLATE.defaultBlockState());
                 for (int y = 0; y < h; y++) {
                     BlockPos p = center.offset(dx, y, dz);
                     if (corner) {
-                        level.setBlockAndUpdate(p, tier == 3 ? Blocks.OBSIDIAN.defaultBlockState() : Blocks.DARK_OAK_LOG.defaultBlockState());
+                        level.setBlockAndUpdate(p, Blocks.OBSIDIAN.defaultBlockState());
                     } else if (edge) {
-                        if (door && y < 3) {
+                        if (doorway && y < 3) {
                             level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState());
-                        } else if (y == 2 && Math.abs(dx) <= 1 && dz == -2) {
+                        } else if (y == 2 && (Math.abs(dx) == 3 || dz == -3)) {
                             level.setBlockAndUpdate(p, Blocks.IRON_BARS.defaultBlockState());
                         } else {
                             level.setBlockAndUpdate(p, Blocks.DEEPSLATE_BRICKS.defaultBlockState());
                         }
+                    } else {
+                        level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState());
                     }
                 }
                 level.setBlockAndUpdate(center.offset(dx, h, dz), Blocks.DEEPSLATE_TILE_SLAB.defaultBlockState());
             }
         }
 
-        // Soul campfire on sanctum roof so players can spot the dark plume from afar
+        // Tall soul-campfire beacon on roof visible from far away
         level.setBlockAndUpdate(center.offset(0, h + 1, 0), Blocks.SOUL_CAMPFIRE.defaultBlockState());
-        level.setBlockAndUpdate(center.offset(-1, 3, 1), Blocks.SOUL_LANTERN.defaultBlockState());
-        level.setBlockAndUpdate(center.offset(1, 3, 1), Blocks.SOUL_LANTERN.defaultBlockState());
+        level.setBlockAndUpdate(center.offset(-2, 4, 2), Blocks.SOUL_LANTERN.defaultBlockState());
+        level.setBlockAndUpdate(center.offset(2, 4, 2), Blocks.SOUL_LANTERN.defaultBlockState());
 
-        // Central Vault Chest holding stolen player items + enclave treasure
-        BlockPos vaultChestPos = center.offset(0, 0, -1);
-        level.setBlockAndUpdate(vaultChestPos, Blocks.CHEST.defaultBlockState());
+        // TRAP 1: Concealed Tripwire + Arrow Dispensers flanking the sanctum doorway!
+        BlockPos westDispenserPos = center.offset(-2, 1, 2);
+        BlockPos eastDispenserPos = center.offset(2, 1, 2);
+        level.setBlockAndUpdate(westDispenserPos, Blocks.DISPENSER.defaultBlockState().setValue(DispenserBlock.FACING, Direction.EAST));
+        level.setBlockAndUpdate(eastDispenserPos, Blocks.DISPENSER.defaultBlockState().setValue(DispenserBlock.FACING, Direction.WEST));
+        loadArrows(level, westDispenserPos, 16);
+        loadArrows(level, eastDispenserPos, 16);
+
+        // Tripwire hooks right under the dispensers wired across the doorway
+        level.setBlockAndUpdate(center.offset(-2, 0, 2), Blocks.TRIPWIRE_HOOK.defaultBlockState().setValue(TripWireHookBlock.FACING, Direction.EAST));
+        level.setBlockAndUpdate(center.offset(2, 0, 2), Blocks.TRIPWIRE_HOOK.defaultBlockState().setValue(TripWireHookBlock.FACING, Direction.WEST));
+        level.setBlockAndUpdate(center.offset(-1, 0, 2), Blocks.TRIPWIRE.defaultBlockState());
+        level.setBlockAndUpdate(center.offset(0, 0, 2), Blocks.TRIPWIRE.defaultBlockState());
+        level.setBlockAndUpdate(center.offset(1, 0, 2), Blocks.TRIPWIRE.defaultBlockState());
+
+        // Chiseled deepslate center trap-shaft cover (player digs down carefully like a Desert Temple!)
+        level.setBlockAndUpdate(center.offset(0, -1, 0), Blocks.CHISELED_DEEPSLATE.defaultBlockState());
         level.setBlockAndUpdate(center.offset(0, 0, 0), Blocks.BLACK_CARPET.defaultBlockState());
-        return vaultChestPos;
+
+        // TRAP 2: Sunken Desert-Temple-Style Treasure Chamber (y = -2 down to -7)
+        int pitBottom = -7;
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                boolean outerWall = Math.abs(dx) == 3 || Math.abs(dz) == 3;
+                for (int y = -2; y >= pitBottom - 2; y--) {
+                    BlockPos p = center.offset(dx, y, dz);
+                    if (outerWall || y == pitBottom - 2) {
+                        level.setBlockAndUpdate(p, Blocks.POLISHED_DEEPSLATE.defaultBlockState());
+                    } else if (y == pitBottom - 1) {
+                        // Hidden 3x3 TNT charge directly beneath the chamber floor!
+                        if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) {
+                            level.setBlockAndUpdate(p, Blocks.TNT.defaultBlockState());
+                        } else {
+                            level.setBlockAndUpdate(p, Blocks.DEEPSLATE_BRICKS.defaultBlockState());
+                        }
+                    } else if (y == pitBottom) {
+                        // Chamber floor (center is deepslate directly over TNT!)
+                        level.setBlockAndUpdate(p, Blocks.DEEPSLATE_BRICKS.defaultBlockState());
+                    } else {
+                        // Open shaft in middle (3x3 shaft from -2 to -4, widening to 5x5 vault room at -5..-6)
+                        if (y >= -4 && (Math.abs(dx) == 2 || Math.abs(dz) == 2)) {
+                            level.setBlockAndUpdate(p, Blocks.DEEPSLATE_BRICKS.defaultBlockState());
+                        } else {
+                            level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState());
+                        }
+                    }
+                }
+            }
+        }
+
+        // The Iconic Desert-Temple Central Stone Pressure Plate directly above the TNT!
+        level.setBlockAndUpdate(center.offset(0, pitBottom + 1, 0), Blocks.STONE_PRESSURE_PLATE.defaultBlockState());
+        // Dim soul torches in vault corners so the sunken treasure room looks dramatic and readable
+        level.setBlockAndUpdate(center.offset(-2, pitBottom + 2, -2), Blocks.SOUL_TORCH.defaultBlockState());
+        level.setBlockAndUpdate(center.offset(2, pitBottom + 2, -2), Blocks.SOUL_TORCH.defaultBlockState());
+        level.setBlockAndUpdate(center.offset(-2, pitBottom + 2, 2), Blocks.SOUL_TORCH.defaultBlockState());
+        level.setBlockAndUpdate(center.offset(2, pitBottom + 2, 2), Blocks.SOUL_TORCH.defaultBlockState());
+
+        // 4 High-Value Vault Treasure Chests along the 4 inner walls of the sunken vault!
+        BlockPos northChest = center.offset(0, pitBottom + 1, -2); // Stolen player loot vault
+        BlockPos southChest = center.offset(0, pitBottom + 1, 2);
+        BlockPos westChest = center.offset(-2, pitBottom + 1, 0);
+        BlockPos eastChest = center.offset(2, pitBottom + 1, 0);
+
+        level.setBlockAndUpdate(northChest, Blocks.CHEST.defaultBlockState());
+        level.setBlockAndUpdate(southChest, Blocks.CHEST.defaultBlockState());
+        level.setBlockAndUpdate(westChest, Blocks.CHEST.defaultBlockState());
+        level.setBlockAndUpdate(eastChest, Blocks.CHEST.defaultBlockState());
+
+        fillHighValueVaultChests(level, northChest, southChest, westChest, eastChest, tier);
+        return northChest;
     }
 
-    private static void buildDarkCottage(ServerLevel level, BlockPos origin) {
-        for (int dx = 0; dx <= 4; dx++) {
-            for (int dz = 0; dz <= 4; dz++) {
-                boolean edge = dx == 0 || dx == 4 || dz == 0 || dz == 4;
-                boolean corner = (dx == 0 || dx == 4) && (dz == 0 || dz == 4);
-                boolean door = dz == 4 && dx == 2;
+    private static void loadArrows(ServerLevel level, BlockPos pos, int count) {
+        BlockEntity be = level.getBlockEntity(pos);
+        if (be instanceof Container c) {
+            c.setItem(0, new ItemStack(Items.ARROW, count));
+            c.setChanged();
+        }
+    }
+
+    private static void fillHighValueVaultChests(ServerLevel level, BlockPos north, BlockPos south, BlockPos west, BlockPos east, int tier) {
+        // South Chest: Gems, Gold & Rare Metals
+        fillChest(level, south, List.of(
+                new ItemStack(Items.DIAMOND, 3 + tier * 2),
+                new ItemStack(Items.GOLD_BLOCK, 1 + tier),
+                new ItemStack(Items.EMERALD, 6 + tier * 4),
+                new ItemStack(Items.IRON_BLOCK, 1 + tier),
+                tier >= 2 ? new ItemStack(Items.NETHERITE_SCRAP, tier) : new ItemStack(Items.AMETHYST_SHARD, 8),
+                tier >= 4 ? new ItemStack(Items.NETHERITE_INGOT, 1) : new ItemStack(Items.LAPIS_LAZULI, 12)
+        ));
+
+        // West Chest: Combat Relics & Counterplay Gear
+        fillChest(level, west, List.of(
+                new ItemStack(Items.GOLDEN_APPLE, 2 + tier),
+                tier >= 3 ? new ItemStack(Items.ENCHANTED_GOLDEN_APPLE, 1) : new ItemStack(Items.EXPERIENCE_BOTTLE, 10),
+                new ItemStack(Items.ENDER_PEARL, 6 + tier * 2),
+                new ItemStack(ModItems.WARD_LOCK, 2),
+                new ItemStack(ModItems.ENDER_SNARE, 2),
+                tier >= 2 ? new ItemStack(Items.TOTEM_OF_UNDYING, 1) : new ItemStack(Items.SHIELD, 1)
+        ));
+
+        // East Chest: Rare Exploration & End/Nether Spoils
+        fillChest(level, east, List.of(
+                new ItemStack(Items.BLAZE_ROD, 4 + tier * 2),
+                new ItemStack(Items.ECHO_SHARD, 2 + tier),
+                new ItemStack(Items.CRYING_OBSIDIAN, 6),
+                new ItemStack(Items.DIAMOND_PICKAXE, 1),
+                tier >= 3 ? new ItemStack(Items.DIAMOND_CHESTPLATE, 1) : new ItemStack(Items.IRON_CHESTPLATE, 1),
+                new ItemStack(Items.SADDLE, 1)
+        ));
+
+        // North Chest starts with a baseline cache and holds 100% of stolen player loot synced in!
+        fillChest(level, north, List.of(
+                new ItemStack(Items.IRON_INGOT, 8 + tier * 4),
+                new ItemStack(Items.DIAMOND, 2 + tier)
+        ));
+    }
+
+    private static void fillChest(ServerLevel level, BlockPos pos, List<ItemStack> items) {
+        BlockEntity be = level.getBlockEntity(pos);
+        if (!(be instanceof Container chest)) return;
+        for (int i = 0; i < items.size() && i < chest.getContainerSize(); i++) {
+            chest.setItem(i, items.get(i));
+        }
+        chest.setChanged();
+    }
+
+    private static void buildDarkCottage(ServerLevel level, BlockPos origin, int tier, boolean hasTrapBarrel) {
+        for (int dx = 0; dx <= 5; dx++) {
+            for (int dz = 0; dz <= 5; dz++) {
+                boolean edge = dx == 0 || dx == 5 || dz == 0 || dz == 5;
+                boolean corner = (dx == 0 || dx == 5) && (dz == 0 || dz == 5);
+                boolean door = dz == 5 && dx == 2;
 
                 level.setBlockAndUpdate(origin.offset(dx, -1, dz), Blocks.DARK_OAK_PLANKS.defaultBlockState());
                 for (int y = 0; y <= 3; y++) {
@@ -177,13 +316,21 @@ public final class EnclaveBuilder {
                 level.setBlockAndUpdate(origin.offset(dx, 4, dz), Blocks.DEEPSLATE_BRICK_SLAB.defaultBlockState());
             }
         }
-        level.setBlockAndUpdate(origin.offset(1, 0, 1), Blocks.BARREL.defaultBlockState());
-        level.setBlockAndUpdate(origin.offset(3, 0, 1), Blocks.CRAFTING_TABLE.defaultBlockState());
+        BlockPos barrelPos = origin.offset(1, 0, 1);
+        level.setBlockAndUpdate(barrelPos, Blocks.BARREL.defaultBlockState());
+        fillChest(level, barrelPos, List.of(
+                new ItemStack(Items.IRON_INGOT, 3 + tier * 2),
+                new ItemStack(Items.GOLD_INGOT, 2 + tier),
+                new ItemStack(Items.COOKED_BEEF, 6),
+                new ItemStack(Items.ARROW, 12),
+                hasTrapBarrel ? new ItemStack(Items.DIAMOND, 1 + (tier / 2)) : new ItemStack(Items.ENDER_PEARL, 2)
+        ));
+        level.setBlockAndUpdate(origin.offset(4, 0, 1), Blocks.CRAFTING_TABLE.defaultBlockState());
         level.setBlockAndUpdate(origin.offset(2, 2, 2), Blocks.SOUL_LANTERN.defaultBlockState());
     }
 
     private static void buildWatchtower(ServerLevel level, BlockPos base) {
-        for (int y = 0; y <= 7; y++) {
+        for (int y = 0; y <= 8; y++) {
             level.setBlockAndUpdate(base.offset(-1, y, -1), Blocks.DARK_OAK_LOG.defaultBlockState());
             level.setBlockAndUpdate(base.offset(1, y, -1), Blocks.DARK_OAK_LOG.defaultBlockState());
             level.setBlockAndUpdate(base.offset(-1, y, 1), Blocks.DARK_OAK_LOG.defaultBlockState());
@@ -191,15 +338,15 @@ public final class EnclaveBuilder {
         }
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                level.setBlockAndUpdate(base.offset(dx, 5, dz), Blocks.DARK_OAK_PLANKS.defaultBlockState());
+                level.setBlockAndUpdate(base.offset(dx, 6, dz), Blocks.DARK_OAK_PLANKS.defaultBlockState());
                 if (Math.abs(dx) == 1 || Math.abs(dz) == 1) {
-                    level.setBlockAndUpdate(base.offset(dx, 6, dz), Blocks.DARK_OAK_FENCE.defaultBlockState());
+                    level.setBlockAndUpdate(base.offset(dx, 7, dz), Blocks.DARK_OAK_FENCE.defaultBlockState());
                 }
-                level.setBlockAndUpdate(base.offset(dx, 8, dz), Blocks.DEEPSLATE_TILE_SLAB.defaultBlockState());
+                level.setBlockAndUpdate(base.offset(dx, 9, dz), Blocks.DEEPSLATE_TILE_SLAB.defaultBlockState());
             }
         }
-        level.setBlockAndUpdate(base.offset(0, 7, 0), Blocks.SOUL_LANTERN.defaultBlockState());
-        level.setBlockAndUpdate(base.offset(0, 6, -1), Blocks.BELL.defaultBlockState());
+        level.setBlockAndUpdate(base.offset(0, 8, 0), Blocks.SOUL_LANTERN.defaultBlockState());
+        level.setBlockAndUpdate(base.offset(0, 7, -1), Blocks.BELL.defaultBlockState());
     }
 
     private static void placeLanternPost(ServerLevel level, BlockPos pos) {
@@ -214,10 +361,10 @@ public final class EnclaveBuilder {
             for (int dz = -radius; dz <= radius; dz++) {
                 double dist = Math.hypot(dx, dz);
                 if (dist < radius - 1.2 || dist > radius + 0.2) continue;
-                // Leave 4 cardinal gateways open
-                if (Math.abs(dx) <= 1 || Math.abs(dz) <= 1) continue;
+                // 4 wide cardinal gateways
+                if (Math.abs(dx) <= 2 || Math.abs(dz) <= 2) continue;
 
-                int wallH = reinforced ? 4 : 3;
+                int wallH = reinforced ? 5 : 4;
                 for (int y = 0; y < wallH; y++) {
                     BlockState wall = (y == 0 || reinforced)
                             ? Blocks.COBBLED_DEEPSLATE.defaultBlockState()
@@ -231,30 +378,6 @@ public final class EnclaveBuilder {
         }
     }
 
-    private static void populateVaultBonusAndStolenLoot(ServerLevel level, PaleRivalState state, BlockPos vaultPos, int tier) {
-        BlockEntity be = level.getBlockEntity(vaultPos);
-        if (!(be instanceof Container chest)) return;
-
-        // Bonus enclave rewards scaled by tier
-        chest.setItem(0, new ItemStack(Items.ENDER_PEARL, 2 + tier * 2));
-        chest.setItem(1, new ItemStack(Items.IRON_INGOT, 6 + tier * 4));
-        chest.setItem(2, new ItemStack(Items.AMETHYST_SHARD, 4 + tier * 3));
-        if (tier >= 2) {
-            chest.setItem(3, new ItemStack(Items.DIAMOND, tier));
-            chest.setItem(4, new ItemStack(Items.GOLDEN_APPLE, tier));
-        }
-        if (tier >= 3) {
-            chest.setItem(5, new ItemStack(Items.NETHERITE_SCRAP, 2));
-        }
-        chest.setChanged();
-
-        syncVaultContents(level, state);
-    }
-
-    /**
-     * Pushes any stolen player items stored in PaleRivalState directly into the
-     * Enclave's Vault Sanctum chest so raiding the village returns 100% of stolen loot.
-     */
     public static void syncVaultContents(ServerLevel level, PaleRivalState state) {
         BlockPos vaultPos = state.getVaultChestPos();
         if (vaultPos == null || !level.isLoaded(vaultPos)) return;
@@ -282,50 +405,63 @@ public final class EnclaveBuilder {
                 }
             }
             if (!placed && !item.isEmpty()) {
-                // Keep overflow safely in persistent NBT until space opens
                 state.addStolenItem(item);
             }
         }
         chest.setChanged();
     }
 
+    /**
+     * Populates the large dark village with ~5 Pale Shadows (1 Named Leader + 4 Pale Shadow Lieutenants),
+     * 4 Watchtower Shadow Scouts, Enclave Wardens, and Night Pilferers!
+     */
     private static void populateEnclaveInhabitants(ServerLevel level, PaleRivalState state, BlockPos center, int radius, int tier) {
-        // 1. Spawn Shadow Scouts on the watchtowers
-        spawnScout(level, center.offset(-radius + 3, 6, 0));
-        if (tier >= 2) {
-            spawnScout(level, center.offset(radius - 3, 6, 0));
+        int towerOff = radius - 6;
+
+        // 1. 4 Shadow Scouts on the corner watchtowers
+        spawnScout(level, center.offset(-towerOff, 7, -towerOff));
+        spawnScout(level, center.offset(towerOff, 7, -towerOff));
+        spawnScout(level, center.offset(-towerOff, 7, towerOff));
+        spawnScout(level, center.offset(towerOff, 7, towerOff));
+
+        // 2. 5 Pale Shadows total! (1 Named Rival Leader at Sanctum + 4 Pale Shadow Lieutenants patrolling avenues)
+        PaleRivalEntity leader = ModEntities.PALE_RIVAL.create(level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE);
+        if (leader != null) {
+            leader.configureFromState(state, PaleRivalEntity.MODE_GUARDING_ENCLAVE, false);
+            leader.moveTo(center.getX() + 0.5, center.getY(), center.getZ() + 4.5, 0f, 0f);
+            level.addFreshEntity(leader);
+            state.setActiveRivalUuid(leader.getUUID());
         }
 
-        // 2. Spawn Enclave Wardens patrolling streets
-        int wardenCount = tier == 1 ? 2 : (tier == 2 ? 3 : 4);
-        for (int i = 0; i < wardenCount; i++) {
-            double ang = (i / (double) wardenCount) * Math.PI * 2.0;
-            int wx = center.getX() + (int) Math.round(Math.cos(ang) * 6.5);
-            int wz = center.getZ() + (int) Math.round(Math.sin(ang) * 6.5);
+        int[][] shadowSpots = {{-9, -9}, {9, -9}, {-9, 9}, {9, 9}};
+        for (int[] off : shadowSpots) {
+            PaleRivalEntity shadow = ModEntities.PALE_RIVAL.create(level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE);
+            if (shadow != null) {
+                shadow.configureFromState(state, PaleRivalEntity.MODE_GUARDING_ENCLAVE, true);
+                shadow.moveTo(center.getX() + off[0] + 0.5, center.getY(), center.getZ() + off[1] + 0.5, level.random.nextFloat() * 360f, 0f);
+                level.addFreshEntity(shadow);
+            }
+        }
+
+        // 3. Enclave Wardens guarding the 4 gateways
+        int gateDist = radius - 4;
+        int[][] gateSpots = {{0, -gateDist}, {0, gateDist}, {-gateDist, 0}, {gateDist, 0}};
+        for (int[] g : gateSpots) {
             EnclaveWardenEntity warden = ModEntities.ENCLAVE_WARDEN.create(level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE);
             if (warden != null) {
-                warden.moveTo(wx + 0.5, center.getY(), wz + 0.5, level.random.nextFloat() * 360f, 0f);
+                warden.moveTo(center.getX() + g[0] + 0.5, center.getY(), center.getZ() + g[1] + 0.5, level.random.nextFloat() * 360f, 0f);
                 level.addFreshEntity(warden);
             }
         }
 
-        // 3. Spawn Night Pilferer residents inside the village
-        for (int i = 0; i < tier; i++) {
+        // 4. Night Pilferer village residents
+        for (int i = 0; i < 3; i++) {
             NightPilfererEntity pilferer = ModEntities.NIGHT_PILFERER.create(level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE);
             if (pilferer != null) {
                 pilferer.setEnclaveResident(true);
-                pilferer.moveTo(center.getX() - 4.5 + i * 8.0, center.getY(), center.getZ() + 4.5, 0f, 0f);
+                pilferer.moveTo(center.getX() - 10.0 + i * 10.0, center.getY(), center.getZ() + 12.0, 0f, 0f);
                 level.addFreshEntity(pilferer);
             }
-        }
-
-        // 4. Spawn the Pale Rival guarding their Enclave Sanctum
-        PaleRivalEntity rival = ModEntities.PALE_RIVAL.create(level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE);
-        if (rival != null) {
-            rival.configureFromState(state, PaleRivalEntity.MODE_GUARDING_ENCLAVE);
-            rival.moveTo(center.getX() + 0.5, center.getY(), center.getZ() + 3.5, 0f, 0f);
-            level.addFreshEntity(rival);
-            state.setActiveRivalUuid(rival.getUUID());
         }
     }
 
@@ -339,14 +475,14 @@ public final class EnclaveBuilder {
     }
 
     private static BlockPos pickSafeEnclaveSite(ServerLevel level, BlockPos origin, RandomSource random) {
-        for (int attempt = 0; attempt < 16; attempt++) {
+        for (int attempt = 0; attempt < 18; attempt++) {
             double angle = random.nextDouble() * Math.PI * 2.0;
-            double dist = 460.0 + random.nextDouble() * 320.0;
+            double dist = 460.0 + random.nextDouble() * 340.0;
             int x = origin.getX() + (int) Math.round(Math.cos(angle) * dist);
             int z = origin.getZ() + (int) Math.round(Math.sin(angle) * dist);
             int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
             BlockPos candidate = new BlockPos(x, y, z);
-            if (y > 58 && !level.getBlockState(candidate.below()).liquid()) {
+            if (y > 62 && !level.getBlockState(candidate.below()).liquid()) {
                 return candidate;
             }
         }

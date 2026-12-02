@@ -79,6 +79,8 @@ public class NightPilfererEntity extends Monster {
             return;
         }
 
+        HeistHelper.snatchNearbyDroppedItems(serverLevel, this, 10.0);
+
         if (heistTargetPos == null) {
             heistTargetPos = HeistHelper.findNearbyLootTarget(serverLevel, this.blockPosition(), 20);
             if (heistTargetPos == null) {

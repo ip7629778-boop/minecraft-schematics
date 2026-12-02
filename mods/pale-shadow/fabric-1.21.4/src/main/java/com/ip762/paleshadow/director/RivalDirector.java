@@ -21,12 +21,15 @@ import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
  * World-level Director ticking once per second on the Overworld.
- * Coordinates grace period, base discovery, dusk stalking horror, fair chest heists,
- * wild PvP ambushes, enclave vault syncing, and Nemesis respawns.
+ * Coordinates:
+ * - Close-range (~15-23 block) sneaking horror stalking with random vanish/reappear
+ * - Long-range base chest raids even when the player is far away exploring/hunting
+ * - Live raids & dropped-item snatches with cocky challenge skirmishes
+ * - 4-tier escalation (Wood -> Iron -> Diamond -> Netherite) and dark village vaults
  */
 public final class RivalDirector {
-    private static final long GRACE_DAY_TICKS = 72000L;     // Day 3 (or earlier if Iron/Diamond/Bed)
-    private static final long HEIST_COOLDOWN_TICKS = 36000L; // 1.5 in-game days between heists
+    private static final long GRACE_DAY_TICKS = 72000L;      // Day 3 (or earlier if Iron/Diamond/Bed)
+    private static final long HEIST_COOLDOWN_TICKS = 30000L; // ~1.25 in-game days between heists
     private static int tickAccumulator = 0;
 
     private RivalDirector() {
@@ -45,90 +48,108 @@ public final class RivalDirector {
         long gameTime = level.getGameTime();
         ServerPlayer primary = level.players().getFirst();
 
-        // Always sync stolen loot into the Hollow Enclave Vault if player is near the enclave
+        // Sync stolen loot into the Hollow Enclave Vault whenever loaded
         if (state.getEnclavePos() != null && !state.getStolenVault().isEmpty()) {
             EnclaveBuilder.syncVaultContents(level, state);
         }
 
-        // Auto-discover player's base anchor from spawn/respawn bed or nearby chest cluster
-        if (state.getBasePos() == null || gameTime % 2400L == 0) {
+        // Continuously discover & remember player's base anchor and chests so long-range raids work when exploring!
+        if (gameTime % 600L == 0 || state.getBasePos() == null) {
             BlockPos respawn = primary.getRespawnPosition();
             if (respawn != null) {
                 state.setBasePos(respawn);
-            } else if (state.getBasePos() == null) {
-                BlockPos chest = HeistHelper.findNearbyLootTarget(level, primary.blockPosition(), 16);
-                if (chest != null) {
-                    state.setBasePos(chest);
-                }
+            }
+            HeistHelper.scanAndRememberBaseChests(level, state, primary.blockPosition(), 16);
+            if (state.getBasePos() == null && !state.getKnownBaseChests().isEmpty()) {
+                state.setBasePos(BlockPos.of(state.getKnownBaseChests().iterator().next()));
             }
         }
 
-        // Handle post-defeat recovery & stronger adapted respawn
+        // Handle post-defeat recovery & stronger adapted respawn (Wood -> Iron -> Diamond -> Netherite)
         if (state.getPhase() == RivalPhase.RECOVERING) {
             if (gameTime >= state.getRespawnTick()) {
                 state.riseNextGeneration(level.random);
                 primary.sendSystemMessage(
                         Component.literal("[Pale Shadow] A cold wind crosses the hills... " + state.getRivalName()
-                                + " (Tier " + state.getTier() + ") has risen and claimed a new Hollow Enclave.")
+                                + " (Tier " + state.getTier() + " — " + state.getTierMaterialName()
+                                + ") has risen and claimed a new Hollow Enclave.")
                                 .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC)
                 );
             }
             return;
         }
 
-        // Check grace period exit (Day 3 OR player crafted/holds iron/diamond gear)
+        // Check grace period exit (Day 3 OR player crafted/holds iron/diamond gear or set a bed)
         if (state.getPhase() == RivalPhase.DORMANT) {
             boolean passedGrace = level.getDayTime() >= GRACE_DAY_TICKS || hasStarterProgression(primary);
             if (passedGrace) {
                 state.setPhase(RivalPhase.SCOUTING);
-                state.setNextEventTick(gameTime + 2400L);
+                state.setNextEventTick(gameTime + 1800L);
             }
             return;
         }
 
         if (gameTime < state.getNextEventTick()) return;
 
-        // Avoid overlapping active rival entities near the player
-        if (!level.getEntitiesOfClass(PaleRivalEntity.class, primary.getBoundingBox().inflate(96.0)).isEmpty()) {
-            state.setNextEventTick(gameTime + 1200L);
+        if (!level.getEntitiesOfClass(PaleRivalEntity.class, primary.getBoundingBox().inflate(72.0)).isEmpty()) {
+            state.setNextEventTick(gameTime + 900L);
             return;
         }
 
         long timeOfDay = level.getDayTime() % 24000L;
         boolean duskOrNight = timeOfDay >= 11500L && timeOfDay <= 23500L;
 
-        // Priority 1: Fair Base Heist if cooldown elapsed and player is away from base OR distracted at night
+        // Priority 1: Base Heist — works BOTH when player is FAR AWAY exploring (>90 blocks) AND nearby at night!
         BlockPos base = state.getBasePos();
-        if (base != null && (gameTime - state.getLastHeistTick()) >= HEIST_COOLDOWN_TICKS) {
-            double distFromBase = Math.sqrt(primary.blockPosition().distSqr(base));
-            if ((distFromBase > 48.0 && distFromBase < 160.0) || (duskOrNight && distFromBase > 24.0)) {
-                if (triggerHeist(level, state, base)) {
+        if ((base != null || !state.getKnownBaseChests().isEmpty())
+                && (gameTime - state.getLastHeistTick()) >= HEIST_COOLDOWN_TICKS) {
+            double distFromBase = base != null ? Math.sqrt(primary.blockPosition().distSqr(base)) : 999.0;
+
+            if (distFromBase > 90.0) {
+                // Player is far away hunting/exploring — execute true remote stealth heist on remembered base chests!
+                if (HeistHelper.executeRemoteBaseRaid(level, state)) {
                     state.setPhase(RivalPhase.HEISTING);
-                    state.setNextEventTick(gameTime + 6000L);
+                    state.setNextEventTick(gameTime + 4800L);
+                    return;
+                }
+            } else if (duskOrNight || distFromBase > 24.0) {
+                // Player is within region — spawn physical sneaking raider!
+                BlockPos targetOrigin = base != null ? base : primary.blockPosition();
+                if (triggerHeist(level, state, targetOrigin)) {
+                    state.setPhase(RivalPhase.HEISTING);
+                    state.setNextEventTick(gameTime + 4800L);
                     return;
                 }
             }
         }
 
-        // Priority 2: Dusk/Night Stalking Horror or Wild Ambush
-        if (duskOrNight) {
-            boolean shouldAmbush = state.getSuccessfulHeists() > 0 && level.random.nextInt(3) == 0;
-            if (shouldAmbush) {
-                triggerAmbush(level, state, primary);
+        // Priority 2: Close-Range Sneaking Horror Stalking, Challenge Skirmish, or Full Ambush
+        if (duskOrNight || level.random.nextInt(4) == 0) {
+            int roll = level.random.nextInt(10);
+            if (state.getSuccessfulHeists() > 0 && roll < 2) {
+                triggerAmbush(level, state, primary, false);
                 state.setPhase(RivalPhase.HUNTING);
-                state.setNextEventTick(gameTime + 9600L);
+                state.setNextEventTick(gameTime + 8400L);
+            } else if (roll < 4) {
+                // Challenge skirmish: short fight then taunt & flee!
+                triggerAmbush(level, state, primary, true);
+                state.setPhase(RivalPhase.HUNTING);
+                state.setNextEventTick(gameTime + 6000L);
             } else {
                 triggerStalkingEncounter(level, state, primary);
                 state.setPhase(RivalPhase.SCOUTING);
-                state.setNextEventTick(gameTime + 4800L);
+                state.setNextEventTick(gameTime + 3600L);
             }
         } else {
             state.setNextEventTick(gameTime + 1200L);
         }
     }
 
+    /**
+     * Close-range (~15-23 blocks) sneaking horror stalking.
+     */
     public static boolean triggerStalkingEncounter(ServerLevel level, PaleRivalState state, ServerPlayer player) {
-        BlockPos spawnPos = findVantageSpot(level, player.blockPosition(), 42, 66);
+        BlockPos spawnPos = findVantageSpot(level, player.blockPosition(), 15, 23);
         if (spawnPos == null) return false;
 
         if (level.random.nextInt(3) == 0) {
@@ -146,19 +167,22 @@ public final class RivalDirector {
             state.setActiveRivalUuid(rival.getUUID());
         }
 
-        level.playSound(null, player.blockPosition(), SoundEvents.AMBIENT_CAVE.value(), SoundSource.AMBIENT, 0.55f, 0.7f);
+        level.playSound(null, player.blockPosition(), SoundEvents.WARDEN_HEARTBEAT, SoundSource.AMBIENT, 0.7f, 0.85f);
         player.displayClientMessage(
-                Component.literal("You feel pale eyes watching from the treeline...").withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC),
+                Component.literal("Something is crouching nearby in the dark...").withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC),
                 true
         );
         return true;
     }
 
     public static boolean triggerHeist(ServerLevel level, PaleRivalState state, BlockPos searchCenter) {
-        BlockPos targetChest = HeistHelper.findNearbyLootTarget(level, searchCenter, 22);
-        if (targetChest == null) return false;
+        BlockPos targetChest = HeistHelper.findNearbyLootTarget(level, searchCenter, 28);
+        if (targetChest == null) {
+            // Fall back to remembered remote base chests even if player is far away!
+            return HeistHelper.executeRemoteBaseRaid(level, state);
+        }
 
-        BlockPos spawnPos = findVantageSpot(level, targetChest, 14, 24);
+        BlockPos spawnPos = findVantageSpot(level, targetChest, 12, 20);
         if (spawnPos == null) spawnPos = targetChest.offset(10, 0, 10);
 
         if (state.getTier() >= 2 && level.random.nextBoolean()) {
@@ -179,13 +203,13 @@ public final class RivalDirector {
         return true;
     }
 
-    public static boolean triggerAmbush(ServerLevel level, PaleRivalState state, ServerPlayer player) {
-        BlockPos spawnPos = findVantageSpot(level, player.blockPosition(), 16, 26);
+    public static boolean triggerAmbush(ServerLevel level, PaleRivalState state, ServerPlayer player, boolean challengeOnly) {
+        BlockPos spawnPos = findVantageSpot(level, player.blockPosition(), 14, 22);
         if (spawnPos == null) return false;
 
         PaleRivalEntity rival = ModEntities.PALE_RIVAL.create(level, EntitySpawnReason.EVENT);
         if (rival == null) return false;
-        rival.configureFromState(state, PaleRivalEntity.MODE_COMBAT);
+        rival.configureFromState(state, challengeOnly ? PaleRivalEntity.MODE_CHALLENGE : PaleRivalEntity.MODE_COMBAT);
         rival.moveTo(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5, 0f, 0f);
         rival.setTarget(player);
         level.addFreshEntity(rival);
@@ -193,14 +217,17 @@ public final class RivalDirector {
 
         level.playSound(null, player.blockPosition(), SoundEvents.WARDEN_NEARBY_CLOSEST, SoundSource.HOSTILE, 0.9f, 0.65f);
         player.sendSystemMessage(
-                Component.literal("[Pale Shadow] " + state.getRivalName() + " steps out of the dark to hunt you!")
+                Component.literal("[Pale Shadow] " + state.getRivalName()
+                        + (challengeOnly
+                        ? " lunges from the shadows to test your skill!"
+                        : " steps out of the dark to hunt you (" + state.getTierMaterialName() + " Tier)!"))
                         .withStyle(ChatFormatting.GOLD)
         );
         return true;
     }
 
     private static BlockPos findVantageSpot(ServerLevel level, BlockPos center, int minDist, int maxDist) {
-        for (int i = 0; i < 18; i++) {
+        for (int i = 0; i < 20; i++) {
             double ang = level.random.nextDouble() * Math.PI * 2.0;
             double dist = minDist + level.random.nextDouble() * (maxDist - minDist);
             int x = center.getX() + (int) Math.round(Math.cos(ang) * dist);
