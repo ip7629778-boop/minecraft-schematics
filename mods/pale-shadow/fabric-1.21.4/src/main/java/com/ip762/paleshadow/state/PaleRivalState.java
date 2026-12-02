@@ -64,6 +64,7 @@ public class PaleRivalState extends SavedData {
     private long cycleStartDayTime = 0L;
     private long nextEventTick = 0L;
     private long lastHeistTick = -40000L;
+    private long lastHeistDayTime = -40000L;
     private long respawnTick = 0L;
     private long reinforceUntilTick = 0L;
     private long nextScarePunchTick = 0L;
@@ -145,8 +146,13 @@ public class PaleRivalState extends SavedData {
         return lastHeistTick;
     }
 
-    public void setLastHeistTick(long tick) {
+    public long getLastHeistDayTime() {
+        return lastHeistDayTime;
+    }
+
+    public void setLastHeistTick(long tick, long dayTime) {
         this.lastHeistTick = tick;
+        this.lastHeistDayTime = dayTime;
         setDirty();
     }
 
@@ -282,9 +288,10 @@ public class PaleRivalState extends SavedData {
         return out;
     }
 
-    public void recordHeistCompleted(long gameTime) {
+    public void recordHeistCompleted(long gameTime, long dayTime) {
         this.successfulHeists++;
         this.lastHeistTick = gameTime;
+        this.lastHeistDayTime = dayTime;
         setDirty();
     }
 
@@ -407,6 +414,7 @@ public class PaleRivalState extends SavedData {
         tag.putLong("cycleStartDayTime", cycleStartDayTime);
         tag.putLong("nextEventTick", nextEventTick);
         tag.putLong("lastHeistTick", lastHeistTick);
+        tag.putLong("lastHeistDayTime", lastHeistDayTime);
         tag.putLong("respawnTick", respawnTick);
         tag.putLong("reinforceUntilTick", reinforceUntilTick);
         tag.putLong("nextScarePunchTick", nextScarePunchTick);
@@ -455,6 +463,7 @@ public class PaleRivalState extends SavedData {
         state.cycleStartDayTime = tag.getLong("cycleStartDayTime");
         state.nextEventTick = tag.getLong("nextEventTick");
         state.lastHeistTick = tag.getLong("lastHeistTick");
+        state.lastHeistDayTime = tag.contains("lastHeistDayTime") ? tag.getLong("lastHeistDayTime") : -40000L;
         state.respawnTick = tag.getLong("respawnTick");
         state.reinforceUntilTick = tag.getLong("reinforceUntilTick");
         state.nextScarePunchTick = tag.getLong("nextScarePunchTick");

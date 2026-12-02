@@ -110,6 +110,10 @@ public class PaleRivalEntity extends Monster {
         this.xpReward = 45;
         this.setPersistenceRequired();
         this.getNavigation().setCanFloat(true);
+        if (this.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation nav) {
+            nav.setCanOpenDoors(true);
+            nav.getNodeEvaluator().setCanPassDoors(true);
+        }
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -390,6 +394,11 @@ public class PaleRivalEntity extends Monster {
             if (shieldHoldTicks == 0 && this.isUsingItem()) {
                 this.stopUsingItem();
             }
+        }
+
+        // Supernatural door breach: can slip through ANY door (wooden, copper, or iron!)
+        if (this.tickCount % 10 == 0 && !this.getNavigation().isDone()) {
+            HeistHelper.tryBreachNearbyDoor(serverLevel, this);
         }
 
         // Auto-despawn old-generation enclave guards when a new stronger Tier generation has risen!

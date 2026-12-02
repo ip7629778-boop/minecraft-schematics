@@ -41,6 +41,10 @@ public class EnclaveWardenEntity extends Monster {
         this.xpReward = 22;
         this.setPersistenceRequired();
         this.getNavigation().setCanFloat(true);
+        if (this.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation nav) {
+            nav.setCanOpenDoors(true);
+            nav.getNodeEvaluator().setCanPassDoors(true);
+        }
         this.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_AXE));
         this.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
         this.setDropChance(EquipmentSlot.MAINHAND, 0.12f);

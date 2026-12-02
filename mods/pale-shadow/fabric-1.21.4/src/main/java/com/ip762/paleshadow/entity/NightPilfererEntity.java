@@ -29,6 +29,7 @@ import net.minecraft.world.level.Level;
 public class NightPilfererEntity extends Monster {
     private BlockPos heistTargetPos = null;
     private boolean enclaveResident = false;
+    private boolean coordinatedHeist = false; // True when Pale Rival is distracting the player!
     private int enclaveGen = 0;
     private int lifeTicks = 0;
 
@@ -36,6 +37,10 @@ public class NightPilfererEntity extends Monster {
         super(type, level);
         this.xpReward = 12;
         this.getNavigation().setCanFloat(true);
+        if (this.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation nav) {
+            nav.setCanOpenDoors(true);
+            nav.getNodeEvaluator().setCanPassDoors(true);
+        }
         this.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.STONE_SWORD));
         this.setDropChance(EquipmentSlot.MAINHAND, 0.05f);
     }
@@ -52,12 +57,22 @@ public class NightPilfererEntity extends Monster {
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
         this.goalSelector.addGoal(1, new OpenDoorGoal(this, false));
-        this.goalSelector.addGoal(2, new AvoidEntityGoal<>(this, Player.class, 12.0f, 1.25, 1.45));
+        this.goalSelector.addGoal(2, new AvoidEntityGoal<>(this, Player.class, 12.0f, 1.25, 1.45) {
+            @Override
+            public boolean canUse() {
+                return !coordinatedHeist && super.canUse();
+            }
+        });
         this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 0.9));
     }
 
     public void setHeistTarget(BlockPos pos) {
+        setHeistTarget(pos, false);
+    }
+
+    public void setHeistTarget(BlockPos pos, boolean coordinated) {
         this.heistTargetPos = pos;
+        this.coordinatedHeist = coordinated;
         this.enclaveResident = false;
     }
 
@@ -88,6 +103,11 @@ public class NightPilfererEntity extends Monster {
         }
 
         HeistHelper.snatchNearbyDroppedItems(serverLevel, this, 10.0);
+
+        // Supernatural door breach: can slip through ANY door (wood, copper, or iron!)
+        if (this.tickCount % 8 == 0) {
+            HeistHelper.tryBreachNearbyDoor(serverLevel, this);
+        }
 
         if (heistTargetPos == null) {
             heistTargetPos = HeistHelper.findNearbyLootTarget(serverLevel, this.blockPosition(), 20);

@@ -33,7 +33,7 @@ import net.minecraft.world.phys.AABB;
  *   - After Player Death in Invasion: 1-day Reinforce Window (24,000 ticks) with random 1-2 punch scare appearances!
  */
 public final class RivalDirector {
-    private static final long HEIST_COOLDOWN_TICKS = 28000L; // ~1.15 days between steals during Stealing Phase
+    private static final long HEIST_COOLDOWN_DAY_TICKS = 22000L; // ~1 steal per Minecraft day (works sleeping or awake!)
     private static int tickAccumulator = 0;
 
     private RivalDirector() {
@@ -164,20 +164,21 @@ public final class RivalDirector {
 
         // Determine active story chapter from cycleDay
         if (cycleDay < 5) {
-            // === PHASE 1: STALKING PHASE (Days 2 to 4) ===
+            // === PHASE 1: STALKING PHASE (Days 2 to 4 — 4-5 times per normal day + night if awake!) ===
             if (state.getPhase() != RivalPhase.SCOUTING) state.setPhase(RivalPhase.SCOUTING);
             if (gameTime < state.getNextEventTick()) return;
             if (!level.getEntitiesOfClass(PaleRivalEntity.class, primary.getBoundingBox().inflate(64.0)).isEmpty()) {
-                state.setNextEventTick(gameTime + 800L);
+                state.setNextEventTick(gameTime + 600L);
                 return;
             }
             triggerStalkingEncounter(level, state, primary);
-            state.setNextEventTick(gameTime + 2800L + level.random.nextInt(1600));
+            // ~2400-3000 ticks (~2-2.5 min) => ~4-5 stalking encounters per 12-min day & continues all night if awake!
+            state.setNextEventTick(gameTime + 2400L + level.random.nextInt(600));
             return;
         }
 
         if (cycleDay < 8) {
-            // === PHASE 2: CHALLENGING PHASE (Days 5 to 7/8) ===
+            // === PHASE 2: CHALLENGING PHASE (Days 5 to 7/8 — ~2 challenges per day + stalking in between) ===
             if (state.getPhase() != RivalPhase.HUNTING) {
                 state.setPhase(RivalPhase.HUNTING);
                 primary.sendSystemMessage(
@@ -188,19 +189,15 @@ public final class RivalDirector {
             }
             if (gameTime < state.getNextEventTick()) return;
             if (!level.getEntitiesOfClass(PaleRivalEntity.class, primary.getBoundingBox().inflate(72.0)).isEmpty()) {
-                state.setNextEventTick(gameTime + 1000L);
+                state.setNextEventTick(gameTime + 800L);
                 return;
             }
-            if (level.random.nextInt(3) == 0) {
-                triggerStalkingEncounter(level, state, primary);
-            } else {
-                triggerAmbush(level, state, primary, true); // Challenge skirmish -> fight briefly, taunt & flee!
-            }
-            state.setNextEventTick(gameTime + 4200L + level.random.nextInt(1800));
+            triggerAmbush(level, state, primary, true); // Challenge skirmish -> ~2 per day!
+            state.setNextEventTick(gameTime + 5400L + level.random.nextInt(1200));
             return;
         }
 
-        // === PHASE 3: STEALING PHASE (Day 8+ until Player invades & defeats them!) ===
+        // === PHASE 3: STEALING PHASE (Day 8+ until Player invades — 1 steal per Minecraft day!) ===
         if (state.getPhase() != RivalPhase.HEISTING) {
             state.setPhase(RivalPhase.HEISTING);
             primary.sendSystemMessage(
@@ -212,34 +209,34 @@ public final class RivalDirector {
 
         if (gameTime < state.getNextEventTick()) return;
 
-        // 3a) Prioritize raiding unlocked base chests (works BOTH far away exploring AND nearby!)
+        // 3a) 1 steal per Minecraft day (tracks dayTime so sleeping OR staying awake both give 1 raid/day!)
         BlockPos base = state.getBasePos();
         if ((base != null || !state.getKnownBaseChests().isEmpty())
-                && (gameTime - state.getLastHeistTick()) >= HEIST_COOLDOWN_TICKS) {
+                && (dayTime - state.getLastHeistDayTime()) >= HEIST_COOLDOWN_DAY_TICKS) {
             double distFromBase = base != null ? Math.sqrt(primary.blockPosition().distSqr(base)) : 999.0;
             if (distFromBase > 90.0) {
                 if (HeistHelper.executeRemoteBaseRaid(level, state)) {
-                    state.setNextEventTick(gameTime + 4800L);
+                    state.setNextEventTick(gameTime + 3600L);
                     return;
                 }
             } else {
                 BlockPos targetOrigin = base != null ? base : primary.blockPosition();
                 if (triggerHeist(level, state, targetOrigin)) {
-                    state.setNextEventTick(gameTime + 4800L);
+                    state.setNextEventTick(gameTime + 3600L);
                     return;
                 }
             }
         }
 
-        // 3b) Keep tension alive between heists with stalking or challenge skirmishes (full PvP till death is reserved for invasion!)
+        // 3b) Keep tension alive between daily steals with frequent stalking or occasional challenges
         if (level.getEntitiesOfClass(PaleRivalEntity.class, primary.getBoundingBox().inflate(72.0)).isEmpty()) {
-            if (level.random.nextBoolean()) {
-                triggerStalkingEncounter(level, state, primary);
-            } else {
+            if (level.random.nextInt(3) == 0) {
                 triggerAmbush(level, state, primary, true);
+            } else {
+                triggerStalkingEncounter(level, state, primary);
             }
         }
-        state.setNextEventTick(gameTime + 4800L + level.random.nextInt(1800));
+        state.setNextEventTick(gameTime + 3000L + level.random.nextInt(1000));
     }
 
     public static boolean triggerScarePunch(ServerLevel level, PaleRivalState state, ServerPlayer player) {
@@ -288,13 +285,54 @@ public final class RivalDirector {
             return HeistHelper.executeRemoteBaseRaid(level, state);
         }
 
+        ServerPlayer nearbyPlayer = null;
+        for (ServerPlayer sp : level.players()) {
+            if (sp.blockPosition().closerThan(targetChest, 42.0)) {
+                nearbyPlayer = sp;
+                break;
+            }
+        }
+
+        // Coordinated 2-Entity Heist whenever the player is around!
+        // Entity 1 (Pale Rival) draws your attention & fights you, while
+        // Entity 2 (Night Pilferer) slips through any door to raid your chest!
+        if (nearbyPlayer != null) {
+            BlockPos fighterSpawn = findVantageSpot(level, nearbyPlayer.blockPosition(), 10, 18);
+            if (fighterSpawn == null) fighterSpawn = nearbyPlayer.blockPosition().offset(8, 0, 8);
+            PaleRivalEntity distractor = ModEntities.PALE_RIVAL.create(level, EntitySpawnReason.EVENT);
+            if (distractor != null) {
+                distractor.configureFromState(state, PaleRivalEntity.MODE_CHALLENGE);
+                distractor.moveTo(fighterSpawn.getX() + 0.5, fighterSpawn.getY(), fighterSpawn.getZ() + 0.5, 0f, 0f);
+                distractor.setTarget(nearbyPlayer);
+                level.addFreshEntity(distractor);
+                state.setActiveRivalUuid(distractor.getUUID());
+            }
+
+            BlockPos thiefSpawn = findVantageSpot(level, targetChest, 10, 18);
+            if (thiefSpawn == null) thiefSpawn = targetChest.offset(-8, 0, -8);
+            NightPilfererEntity thief = ModEntities.NIGHT_PILFERER.create(level, EntitySpawnReason.EVENT);
+            if (thief != null) {
+                thief.setHeistTarget(targetChest, true); // Coordinated heist: won't panic-flee while partner distracts!
+                thief.moveTo(thiefSpawn.getX() + 0.5, thiefSpawn.getY(), thiefSpawn.getZ() + 0.5, 0f, 0f);
+                level.addFreshEntity(thief);
+            }
+
+            level.playSound(null, nearbyPlayer.blockPosition(), SoundEvents.WARDEN_NEARBY_CLOSEST, SoundSource.HOSTILE, 0.85f, 0.7f);
+            nearbyPlayer.sendSystemMessage(
+                    Component.literal("[" + state.getRivalName() + "] \"Eyes on me — don't worry about your chests!\"")
+                            .withStyle(ChatFormatting.GOLD, ChatFormatting.ITALIC)
+            );
+            return true;
+        }
+
+        // Unattended nearby base: solo stealth raider slips through any door
         BlockPos spawnPos = findVantageSpot(level, targetChest, 12, 20);
         if (spawnPos == null) spawnPos = targetChest.offset(10, 0, 10);
 
         if (state.getTier() >= 2 && level.random.nextBoolean()) {
             NightPilfererEntity pilferer = ModEntities.NIGHT_PILFERER.create(level, EntitySpawnReason.EVENT);
             if (pilferer == null) return false;
-            pilferer.setHeistTarget(targetChest);
+            pilferer.setHeistTarget(targetChest, false);
             pilferer.moveTo(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5, 0f, 0f);
             level.addFreshEntity(pilferer);
         } else {

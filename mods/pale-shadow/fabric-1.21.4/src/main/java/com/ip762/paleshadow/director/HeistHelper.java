@@ -22,8 +22,10 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemLore;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
@@ -50,6 +52,29 @@ public final class HeistHelper {
     };
 
     private HeistHelper() {
+    }
+
+    /**
+     * Allows Pale Shadow raiders (Pale Rival & Night Pilferer) to silently open
+     * ANY door in their path — including Wooden, Copper, AND Iron doors!
+     */
+    public static void tryBreachNearbyDoor(ServerLevel level, Mob raider) {
+        BlockPos origin = raider.blockPosition();
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dy = 0; dy <= 1; dy++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    cursor.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
+                    BlockState bs = level.getBlockState(cursor);
+                    if (bs.getBlock() instanceof DoorBlock door && !door.isOpen(bs)) {
+                        door.setOpen(raider, level, bs, cursor, true);
+                        level.sendParticles(ParticleTypes.SMOKE, cursor.getX() + 0.5, cursor.getY() + 0.8, cursor.getZ() + 0.5, 6, 0.2, 0.4, 0.2, 0.01);
+                        level.playSound(null, cursor, SoundEvents.IRON_DOOR_OPEN, SoundSource.HOSTILE, 0.55f, 0.7f);
+                        return;
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -175,7 +200,7 @@ public final class HeistHelper {
                 notifyAllPlayers(level,
                         "[Pale Shadow] Your Decoy Trap Chest at " + pos.toShortString()
                                 + " just went off while you were away — a raider backed off empty-handed!");
-                state.setLastHeistTick(level.getGameTime());
+                state.setLastHeistTick(level.getGameTime(), level.getDayTime());
                 return true;
             }
 
@@ -287,7 +312,7 @@ public final class HeistHelper {
         }
         container.setChanged();
 
-        state.recordHeistCompleted(level.getGameTime());
+        state.recordHeistCompleted(level.getGameTime(), level.getDayTime());
         EnclaveBuilder.syncVaultContents(level, state);
         spawnEscapeTrail(level, targetPos, enclavePos);
         return true;
