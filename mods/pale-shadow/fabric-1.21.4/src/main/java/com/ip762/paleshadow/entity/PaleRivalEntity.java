@@ -479,11 +479,10 @@ public class PaleRivalEntity extends Monster {
     }
 
     /**
-     * Real close-range horror stalking (~14-24 blocks):
-     * - Physically sneaks / crouches behind trees and corners
-     * - Plays creepy low heartbeat / whisper cues
-     * - Randomly vanishes in ash and reappears on another side around ~16-22 blocks
-     * - Dissolves instantly if player locks eyes or rushes close
+     * Silent close-up horror stalking (NO text warning, NO early stare sound):
+     * - Crouches quietly ~15-22 blocks away and silently watches the player
+     * - Slowly creeps closer all the way down to ~5-6 blocks to genuinely startle/scare the player
+     * - Only vanishes in dark ash AFTER getting close enough to scare them (or after lingering)
      */
     private void tickCloseRangeHorrorStalking(ServerLevel level) {
         stalkLifeTicks++;
@@ -491,7 +490,7 @@ public class PaleRivalEntity extends Monster {
         this.setPose(Pose.CROUCHING);
 
         Player nearest = level.getNearestPlayer(this, 64.0);
-        if (nearest == null || stalkLifeTicks > 1200) {
+        if (nearest == null || stalkLifeTicks > 900) {
             vanishInAsh(level, false);
             return;
         }
@@ -499,54 +498,37 @@ public class PaleRivalEntity extends Monster {
         this.getLookControl().setLookAt(nearest, 35.0f, 35.0f);
         double dist = this.distanceTo(nearest);
 
-        // Creepy slow crouch-creep closer if player drifted past 24 blocks
-        if (dist > 23.0) {
-            this.getNavigation().moveTo(nearest, 0.72);
+        // Silently creep closer toward the player to startle them up close (no warning sound!)
+        if (dist > 5.5) {
+            double creepSpeed = isPlayerStaringAtMe(nearest) ? 0.55 : 0.92;
+            this.getNavigation().moveTo(nearest, creepSpeed);
         } else {
+            // Reached close scare distance (~5.5 blocks): brief eerie pause, then vanish in ash!
             this.getNavigation().stop();
-        }
-
-        // Periodic eerie horror heartbeat when lurking right around ~20 blocks
-        if (this.tickCount % 70 == 0 && dist < 28.0) {
-            level.playSound(null, nearest.blockPosition(), SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, 0.65f, 0.85f);
-        }
-
-        // Random horror blink-vanish & reappear on another side (15-22 blocks away)
-        flickerCooldown--;
-        if (flickerCooldown <= 0) {
-            flickerCooldown = 110 + this.random.nextInt(150);
-            if (this.random.nextInt(3) == 0) {
-                // Sometimes vanishes completely after giving the player chills!
-                vanishInAsh(level, true);
-                return;
-            } else {
-                // Flicker vanish and relocate to a new lurking angle 15-22 blocks away!
-                relocateStalkerAround(level, nearest);
-                return;
-            }
-        }
-
-        // If player rushes inside 9 blocks — either vanish OR lunge into a quick challenge fight!
-        if (dist < 9.5) {
-            if (this.random.nextInt(3) == 0) {
-                enterChallengeSkirmish(level, nearest);
-            } else {
-                vanishInAsh(level, true);
-            }
-            return;
-        }
-
-        // If player locks eyes directly on the crouching stalker for ~0.8s -> creepy chime + vanish!
-        if (isPlayerStaringAtMe(nearest) && dist < 36.0) {
             stareTicks++;
-            if (stareTicks == 1) {
-                level.playSound(null, nearest.blockPosition(), SoundEvents.WARDEN_NEARBY_CLOSE, SoundSource.HOSTILE, 0.85f, 0.65f);
-            }
-            if (stareTicks >= 15) {
+            if (stareTicks >= 18) {
+                level.playSound(null, this.blockPosition(), SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, 0.75f, 0.8f);
                 vanishInAsh(level, true);
+                return;
             }
-        } else if (stareTicks > 0) {
-            stareTicks--;
+        }
+
+        // If player is staring directly at it while it's within 12 blocks, linger a moment to unnerve them, then vanish
+        if (isPlayerStaringAtMe(nearest) && dist <= 12.0) {
+            stareTicks++;
+            if (stareTicks >= 28) {
+                vanishInAsh(level, true);
+                return;
+            }
+        }
+
+        // Occasional silent reposition behind the player if they haven't spotted it yet
+        flickerCooldown--;
+        if (flickerCooldown <= 0 && dist > 10.0) {
+            flickerCooldown = 160 + this.random.nextInt(140);
+            if (!isPlayerStaringAtMe(nearest)) {
+                relocateStalkerAround(level, nearest);
+            }
         }
     }
 

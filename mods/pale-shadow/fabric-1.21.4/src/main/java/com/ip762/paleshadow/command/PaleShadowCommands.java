@@ -118,7 +118,11 @@ public final class PaleShadowCommands {
         String enclaveText = state.getEnclavePos() != null
                 ? state.getEnclavePos().toShortString() + " (Tier " + state.getBuiltEnclaveTier() + ")"
                 : "Not built yet (spawns on Cycle Day 4)";
-        long cycleDay = state.getCycleDay(level.getDayTime());
+        double dayNum = 1.0 + (Math.max(0L, level.getDayTime() - state.getCycleStartDayTime()) / (double) PaleRivalState.TICKS_PER_DAY);
+        String chapter = dayNum < 2.0 ? "Day 1: Silent Stalking"
+                : dayNum < 5.0 ? "Days 2-4: Scare-Punches & Creeping"
+                : dayNum < 6.5 ? "Days 5-6.5: Challenging"
+                : "Day 7+: Stealing Until Invasion";
         String reinforceText = state.isInReinforceWindow(level.getGameTime())
                 ? "ACTIVE (" + ((state.getReinforceUntilTick() - level.getGameTime()) / 20) + "s left — scare-punches active)"
                 : "Inactive";
@@ -127,7 +131,7 @@ public final class PaleShadowCommands {
                 "=== Pale Shadow Status ===\n"
                         + "Rival: " + state.getRivalName() + " (Gen " + state.getGeneration()
                         + ", Tier " + state.getTier() + " — " + state.getTierMaterialName() + ")\n"
-                        + "Cycle Day: " + cycleDay + " | Phase: " + state.getPhase().getDisplayName() + "\n"
+                        + "Cycle Day: " + String.format("%.1f", dayNum) + " (" + chapter + ")\n"
                         + "Reinforce Window: " + reinforceText + "\n"
                         + "Heists: " + state.getSuccessfulHeists() + " | Defeats: " + state.getDefeats() + "\n"
                         + "Remembered base chests: " + state.getKnownBaseChests().size()

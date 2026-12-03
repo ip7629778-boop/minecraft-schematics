@@ -33,7 +33,7 @@ import net.minecraft.world.phys.AABB;
  *   - After Player Death in Invasion: 1-day Reinforce Window (24,000 ticks) with random 1-2 punch scare appearances!
  */
 public final class RivalDirector {
-    private static final long HEIST_COOLDOWN_DAY_TICKS = 22000L; // ~1 steal per Minecraft day (works sleeping or awake!)
+    private static final long HEIST_COOLDOWN_DAY_TICKS = 8500L; // ~2-3 steals per Minecraft day (sleeping or awake!)
     private static int tickAccumulator = 0;
 
     private RivalDirector() {
@@ -140,64 +140,74 @@ public final class RivalDirector {
             return;
         }
 
-        // 3) Day-Based Campaign Story Cycle (repeats cleanly for Wood -> Iron -> Diamond -> Netherite!)
-        long cycleDay = state.getCycleDay(dayTime);
+        // 3) Action-Packed Story Cycle (1-indexed day number: Day 1 = 1.0..1.99, Day 2 = 2.0..2.99, etc.)
+        double dayNum = 1.0 + (Math.max(0L, dayTime - state.getCycleStartDayTime()) / (double) PaleRivalState.TICKS_PER_DAY);
 
-        // Days 0..1 of cycle: quiet opening prep
-        if (cycleDay < 2) {
-            if (state.getPhase() != RivalPhase.DORMANT) {
-                state.setPhase(RivalPhase.DORMANT);
-            }
-            return;
-        }
-
-        // End of Day 4 (cycleDay >= 4): Generate the Hollow Enclave Compound automatically!
-        if (cycleDay >= 4 && state.getEnclavePos() == null) {
+        // End of Day 4 (dayNum >= 4.0): Generate the Hollow Enclave Compound automatically!
+        if (dayNum >= 4.0 && state.getEnclavePos() == null) {
             BlockPos origin = state.getBasePos() != null ? state.getBasePos() : primary.blockPosition();
             EnclaveBuilder.ensureEnclaveExists(level, state, origin);
             primary.sendSystemMessage(
-                    Component.literal("[Pale Shadow] On Day " + (cycleDay + 1) + ", dark soul-smoke rises beyond the horizon — the Tier "
+                    Component.literal("[Pale Shadow] Dark soul-smoke rises beyond the horizon — the Tier "
                             + state.getTier() + " (" + state.getTierMaterialName() + ") Hollow Enclave has been built.")
                             .withStyle(ChatFormatting.GOLD)
             );
         }
 
-        // Determine active story chapter from cycleDay
-        if (cycleDay < 5) {
-            // === PHASE 1: STALKING PHASE (Days 2 to 4 — 4-5 times per normal day + night if awake!) ===
+        // === CHAPTER 1: DAY 1 — SILENT STALKING (4-5 times/day, ZERO warnings!) ===
+        if (dayNum < 2.0) {
             if (state.getPhase() != RivalPhase.SCOUTING) state.setPhase(RivalPhase.SCOUTING);
+            if (gameTime < state.getNextEventTick()) return;
+            if (!level.getEntitiesOfClass(PaleRivalEntity.class, primary.getBoundingBox().inflate(56.0)).isEmpty()) {
+                state.setNextEventTick(gameTime + 500L);
+                return;
+            }
+            triggerStalkingEncounter(level, state, primary);
+            // ~2200-2800 ticks (~1.8-2.3 min) => 4-5 silent stalking scares per normal day + continues through night!
+            state.setNextEventTick(gameTime + 2200L + level.random.nextInt(600));
+            return;
+        }
+
+        // === CHAPTER 2: DAYS 2 TO 4 — RANDOM SCARE-PUNCHES & CREEP MOMENTS (4-5 times/day, ZERO warnings!) ===
+        if (dayNum < 5.0) {
+            if (state.getPhase() != RivalPhase.SCOUTING) state.setPhase(RivalPhase.SCOUTING);
+            if (gameTime < state.getNextEventTick()) return;
+            if (!level.getEntitiesOfClass(PaleRivalEntity.class, primary.getBoundingBox().inflate(56.0)).isEmpty()) {
+                state.setNextEventTick(gameTime + 500L);
+                return;
+            }
+            if (level.random.nextInt(10) < 6) {
+                triggerScarePunch(level, state, primary);
+            } else {
+                triggerStalkingEncounter(level, state, primary);
+            }
+            // ~2200-2800 ticks => 4-5 scare-punch / creep moments per day (and night if awake!)
+            state.setNextEventTick(gameTime + 2200L + level.random.nextInt(600));
+            return;
+        }
+
+        // === CHAPTER 3: DAYS 5 TO 6.5 — CHALLENGING PHASE (~4 challenges per day!) ===
+        if (dayNum < 6.5) {
+            if (state.getPhase() != RivalPhase.HUNTING) {
+                state.setPhase(RivalPhase.HUNTING);
+                primary.sendSystemMessage(
+                        Component.literal("[Pale Shadow] The shadows grow bold — " + state.getRivalName()
+                                + " now steps out to challenge you!")
+                                .withStyle(ChatFormatting.GOLD)
+                );
+            }
             if (gameTime < state.getNextEventTick()) return;
             if (!level.getEntitiesOfClass(PaleRivalEntity.class, primary.getBoundingBox().inflate(64.0)).isEmpty()) {
                 state.setNextEventTick(gameTime + 600L);
                 return;
             }
-            triggerStalkingEncounter(level, state, primary);
-            // ~2400-3000 ticks (~2-2.5 min) => ~4-5 stalking encounters per 12-min day & continues all night if awake!
-            state.setNextEventTick(gameTime + 2400L + level.random.nextInt(600));
+            triggerAmbush(level, state, primary, true);
+            // ~2600-3400 ticks (~2.2-2.8 min) => ~4 challenges per day!
+            state.setNextEventTick(gameTime + 2600L + level.random.nextInt(800));
             return;
         }
 
-        if (cycleDay < 8) {
-            // === PHASE 2: CHALLENGING PHASE (Days 5 to 7/8 — ~2 challenges per day + stalking in between) ===
-            if (state.getPhase() != RivalPhase.HUNTING) {
-                state.setPhase(RivalPhase.HUNTING);
-                primary.sendSystemMessage(
-                        Component.literal("[Pale Shadow] The watching turns bold — " + state.getRivalName()
-                                + " now steps out to challenge you in hit-and-run skirmishes!")
-                                .withStyle(ChatFormatting.GOLD)
-                );
-            }
-            if (gameTime < state.getNextEventTick()) return;
-            if (!level.getEntitiesOfClass(PaleRivalEntity.class, primary.getBoundingBox().inflate(72.0)).isEmpty()) {
-                state.setNextEventTick(gameTime + 800L);
-                return;
-            }
-            triggerAmbush(level, state, primary, true); // Challenge skirmish -> ~2 per day!
-            state.setNextEventTick(gameTime + 5400L + level.random.nextInt(1200));
-            return;
-        }
-
-        // === PHASE 3: STEALING PHASE (Day 8+ until Player invades — 1 steal per Minecraft day!) ===
+        // === CHAPTER 4: DAY 7+ — STEALING PHASE (2-3 steals per Minecraft day until invasion!) ===
         if (state.getPhase() != RivalPhase.HEISTING) {
             state.setPhase(RivalPhase.HEISTING);
             primary.sendSystemMessage(
@@ -209,36 +219,42 @@ public final class RivalDirector {
 
         if (gameTime < state.getNextEventTick()) return;
 
-        // 3a) 1 steal per Minecraft day (tracks dayTime so sleeping OR staying awake both give 1 raid/day!)
+        // 2-3 steals per Minecraft day (dayTime cooldown = 8500 ticks)
         BlockPos base = state.getBasePos();
         if ((base != null || !state.getKnownBaseChests().isEmpty())
                 && (dayTime - state.getLastHeistDayTime()) >= HEIST_COOLDOWN_DAY_TICKS) {
             double distFromBase = base != null ? Math.sqrt(primary.blockPosition().distSqr(base)) : 999.0;
             if (distFromBase > 90.0) {
                 if (HeistHelper.executeRemoteBaseRaid(level, state)) {
-                    state.setNextEventTick(gameTime + 3600L);
+                    state.setNextEventTick(gameTime + 2400L);
                     return;
                 }
             } else {
                 BlockPos targetOrigin = base != null ? base : primary.blockPosition();
                 if (triggerHeist(level, state, targetOrigin)) {
-                    state.setNextEventTick(gameTime + 3600L);
+                    state.setNextEventTick(gameTime + 2400L);
                     return;
                 }
             }
         }
 
-        // 3b) Keep tension alive between daily steals with frequent stalking or occasional challenges
-        if (level.getEntitiesOfClass(PaleRivalEntity.class, primary.getBoundingBox().inflate(72.0)).isEmpty()) {
-            if (level.random.nextInt(3) == 0) {
+        // Keep tension alive between raids with silent stalking or quick challenges
+        if (level.getEntitiesOfClass(PaleRivalEntity.class, primary.getBoundingBox().inflate(64.0)).isEmpty()) {
+            int roll = level.random.nextInt(3);
+            if (roll == 0) {
                 triggerAmbush(level, state, primary, true);
+            } else if (roll == 1) {
+                triggerScarePunch(level, state, primary);
             } else {
                 triggerStalkingEncounter(level, state, primary);
             }
         }
-        state.setNextEventTick(gameTime + 3000L + level.random.nextInt(1000));
+        state.setNextEventTick(gameTime + 2400L + level.random.nextInt(800));
     }
 
+    /**
+     * Silent surprise scare-punch (NO warning sound before it strikes!).
+     */
     public static boolean triggerScarePunch(ServerLevel level, PaleRivalState state, ServerPlayer player) {
         BlockPos spawnPos = findVantageSpot(level, player.blockPosition(), 7, 13);
         if (spawnPos == null) return false;
@@ -248,12 +264,14 @@ public final class RivalDirector {
         shadow.configureFromState(state, PaleRivalEntity.MODE_SCARE_PUNCH, false);
         shadow.moveTo(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5, 0f, 0f);
         level.addFreshEntity(shadow);
-        level.playSound(null, player.blockPosition(), SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, 0.9f, 1.05f);
         return true;
     }
 
+    /**
+     * Completely silent close-range stalking spawn (~14-22 blocks, NO text or audio warning!).
+     */
     public static boolean triggerStalkingEncounter(ServerLevel level, PaleRivalState state, ServerPlayer player) {
-        BlockPos spawnPos = findVantageSpot(level, player.blockPosition(), 15, 23);
+        BlockPos spawnPos = findVantageSpot(level, player.blockPosition(), 14, 22);
         if (spawnPos == null) return false;
 
         if (level.random.nextInt(3) == 0) {
@@ -270,12 +288,6 @@ public final class RivalDirector {
             level.addFreshEntity(rival);
             state.setActiveRivalUuid(rival.getUUID());
         }
-
-        level.playSound(null, player.blockPosition(), SoundEvents.WARDEN_HEARTBEAT, SoundSource.AMBIENT, 0.7f, 0.85f);
-        player.displayClientMessage(
-                Component.literal("Something is crouching nearby in the dark...").withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC),
-                true
-        );
         return true;
     }
 

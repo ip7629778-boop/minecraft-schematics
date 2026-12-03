@@ -275,36 +275,34 @@ public class ShadowScoutEntity extends Monster implements RangedAttackMob {
         this.setPose(Pose.CROUCHING);
 
         Player player = serverLevel.getNearestPlayer(this, 60.0);
-        if (player == null || lifeTicks > 1000) {
+        if (player == null || lifeTicks > 850) {
             vanish(serverLevel);
             return;
         }
         this.getLookControl().setLookAt(player, 35.0f, 35.0f);
         double dist = this.distanceTo(player);
 
-        if (dist > 24.0) {
-            this.getNavigation().moveTo(player, 0.72);
-        } else {
-            this.getNavigation().stop();
-        }
-
-        vanishRollTicks--;
-        if (vanishRollTicks <= 0 || dist < 10.0) {
-            vanish(serverLevel);
-            return;
-        }
         Vec3 look = player.getViewVector(1.0f).normalize();
         Vec3 toMe = this.getEyePosition().subtract(player.getEyePosition()).normalize();
-        if (look.dot(toMe) > 0.955 && player.hasLineOfSight(this)) {
+        boolean beingWatched = look.dot(toMe) > 0.94 && player.hasLineOfSight(this);
+
+        // Silently creep closer down to ~6 blocks to startle the player (no warning sound!)
+        if (dist > 6.0) {
+            this.getNavigation().moveTo(player, beingWatched ? 0.52 : 0.90);
+        } else {
+            this.getNavigation().stop();
             stareTicks++;
-            if (stareTicks == 1) {
-                serverLevel.playSound(null, player.blockPosition(), SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, 0.65f, 0.9f);
+            if (stareTicks >= 18) {
+                vanish(serverLevel);
+                return;
             }
-            if (stareTicks >= 14) {
+        }
+
+        if (beingWatched && dist <= 12.0) {
+            stareTicks++;
+            if (stareTicks >= 26) {
                 vanish(serverLevel);
             }
-        } else if (stareTicks > 0) {
-            stareTicks--;
         }
     }
 
