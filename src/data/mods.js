@@ -84,7 +84,7 @@ export const MODS = [
     tagline:
       'A persistent supernatural rival who stalks your world, raids your chests with real clues, adapts to your combat style, and commands a dark village.',
     summary:
-      'Introduces four dark faction entities (Pale Rival, Shadow Scout, Night Pilferer, Enclave Warden), close-range sneaking horror stalking with random flicker-vanish, 4-tier escalation (Wooden Sword without shield → Iron → Diamond → Netherite) with special boss drops, long-range base & ground-drop raids with troll notes, double-size Hollow Enclave villages defended by 5 Pale Shadows and a Desert-Temple-style trapped Vault Sanctum, plus craftable counterplay tools.',
+      'Introduces four dark faction entities (Pale Rival, Shadow Scout, Night Pilferer, Enclave Warden), silent close-range stalking, 4-tier escalation (Wooden Sword without shield → Iron → Diamond → Netherite) with special boss drops, coordinated 2-entity distraction heists and remote raids with troll notes, double-size Hollow Enclave villages defended by 5 Pale Shadows and a guarded two-level Vault Sanctum, plus craftable counterplay tools.',
     status: 'v1.0.0 Live',
     loaders: ['Fabric'],
     minecraftVersions: '1.21.4 (1.21.1 & 1.20.1 ports next)',
@@ -101,8 +101,8 @@ export const RELEASES = [
     version: '1.0.0',
     loader: 'Fabric',
     minecraft: '1.21.4',
-    date: '2026-12-02',
-    sha256: 'D53293F7A785',
+    date: '2026-12-03',
+    sha256: '82F21454C468',
     downloadUrl: './downloads/pale-shadow-1.0.0+1.21.4-fabric.jar',
   },
 ];

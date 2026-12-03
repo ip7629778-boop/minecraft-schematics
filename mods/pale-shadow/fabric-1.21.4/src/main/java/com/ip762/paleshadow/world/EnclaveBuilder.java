@@ -8,15 +8,12 @@ import com.ip762.paleshadow.registry.ModEntities;
 import com.ip762.paleshadow.registry.ModItems;
 import com.ip762.paleshadow.state.PaleRivalState;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.DispenserBlock;
-import net.minecraft.world.level.block.TripWireHookBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -26,8 +23,9 @@ import java.util.List;
 /**
  * Generates the Hollow Enclave — a large, sprawling dark village (double-size settlement)
  * defended by ~5 Pale Shadows (1 Rival Leader + 4 Pale Shadow Lieutenants), Shadow Scouts,
- * Enclave Wardens, and Night Pilferers, featuring a Desert-Temple-style sunken multi-trap
- * Vault Sanctum packed with valuable treasure and 100% of stolen player loot.
+ * Enclave Wardens, and Night Pilferers, featuring a heavily guarded two-level Vault Sanctum
+ * (4 upper Sanctum guards + 2 lower sunken Vault guards, trap-free so guards never blast loot)
+ * packed with valuable treasure and 100% of stolen player loot.
  */
 public final class EnclaveBuilder {
     private EnclaveBuilder() {
@@ -108,8 +106,8 @@ public final class EnclaveBuilder {
             }
         }
 
-        // 2. Central Obsidian Vault Sanctum + Desert-Temple-Style Sunken Multi-Trap Treasure Vault!
-        BlockPos stolenVaultChestPos = buildTrappedVaultSanctum(level, center, clampedTier);
+        // 2. Central Obsidian Vault Sanctum + Guarded Sunken Treasure Vault (trap-free!)
+        BlockPos stolenVaultChestPos = buildVaultSanctum(level, center, clampedTier);
 
         // 3. Sprawling Dark Village Houses (6 to 8 distinct dark cottages + loot barrels)
         buildDarkCottage(level, center.offset(-14, 0, -13), clampedTier, true);
@@ -153,12 +151,13 @@ public final class EnclaveBuilder {
     }
 
     /**
-     * Builds the central Vault Sanctum with:
-     * - Trap 1: Entrance Corridor Tripwire + Concealed Arrow Dispensers
-     * - Trap 2: Classic Desert-Temple Sunken Vault Shaft with a central Stone Pressure Plate over a 3x3 TNT charge
-     * - 4 High-Value Vault Treasure Chests (North = 100% stolen player loot, E/W/S = rich enclave treasure!)
+     * Builds the central two-level Vault Sanctum (trap-free so Vault Guards never trigger
+     * explosives or arrows on themselves or destroy the treasure):
+     * - Upper Sanctum Hall (guarded by 4 Vault Guards)
+     * - Sunken Vault Chamber with 4 High-Value Vault Treasure Chests (guarded by 2 Vault Guards)
+     *   (North = 100% stolen player loot, E/W/S = rich enclave treasure!)
      */
-    private static BlockPos buildTrappedVaultSanctum(ServerLevel level, BlockPos center, int tier) {
+    private static BlockPos buildVaultSanctum(ServerLevel level, BlockPos center, int tier) {
         int h = 6;
         // Surface Sanctum Hall (7x7) with arched south gateway
         for (int dx = -3; dx <= 3; dx++) {
@@ -193,57 +192,23 @@ public final class EnclaveBuilder {
         level.setBlockAndUpdate(center.offset(-2, 4, 2), Blocks.SOUL_LANTERN.defaultBlockState());
         level.setBlockAndUpdate(center.offset(2, 4, 2), Blocks.SOUL_LANTERN.defaultBlockState());
 
-        // TRAP 1: Concealed Tripwire + Arrow Dispensers flanking the sanctum doorway (scaled by tier!)
-        int arrowCount = 12 + tier * 8;
-        BlockPos westDispenserPos = center.offset(-2, 1, 2);
-        BlockPos eastDispenserPos = center.offset(2, 1, 2);
-        level.setBlockAndUpdate(westDispenserPos, Blocks.DISPENSER.defaultBlockState().setValue(DispenserBlock.FACING, Direction.EAST));
-        level.setBlockAndUpdate(eastDispenserPos, Blocks.DISPENSER.defaultBlockState().setValue(DispenserBlock.FACING, Direction.WEST));
-        loadArrows(level, westDispenserPos, arrowCount);
-        loadArrows(level, eastDispenserPos, arrowCount);
-
-        // Higher tiers (Iron+) add a second elevated crossfire dispenser trap inside the Sanctum!
-        if (tier >= 2) {
-            BlockPos northDispenser = center.offset(0, 2, -2);
-            level.setBlockAndUpdate(northDispenser, Blocks.DISPENSER.defaultBlockState().setValue(DispenserBlock.FACING, Direction.SOUTH));
-            loadArrows(level, northDispenser, arrowCount);
-        }
-        if (tier >= 3) {
-            // Sticky cobweb slow corners inside the sanctum for Diamond & Netherite tiers
-            level.setBlockAndUpdate(center.offset(-2, 0, -2), Blocks.COBWEB.defaultBlockState());
-            level.setBlockAndUpdate(center.offset(2, 0, -2), Blocks.COBWEB.defaultBlockState());
-        }
-
-        // Tripwire hooks right under the dispensers wired across the doorway
-        level.setBlockAndUpdate(center.offset(-2, 0, 2), Blocks.TRIPWIRE_HOOK.defaultBlockState().setValue(TripWireHookBlock.FACING, Direction.EAST));
-        level.setBlockAndUpdate(center.offset(2, 0, 2), Blocks.TRIPWIRE_HOOK.defaultBlockState().setValue(TripWireHookBlock.FACING, Direction.WEST));
-        level.setBlockAndUpdate(center.offset(-1, 0, 2), Blocks.TRIPWIRE.defaultBlockState());
-        level.setBlockAndUpdate(center.offset(0, 0, 2), Blocks.TRIPWIRE.defaultBlockState());
-        level.setBlockAndUpdate(center.offset(1, 0, 2), Blocks.TRIPWIRE.defaultBlockState());
-
-        // Chiseled deepslate center trap-shaft cover (player digs down carefully like a Desert Temple!)
+        // Chiseled deepslate center shaft cover leading down to the sunken vault
         level.setBlockAndUpdate(center.offset(0, -1, 0), Blocks.CHISELED_DEEPSLATE.defaultBlockState());
         level.setBlockAndUpdate(center.offset(0, 0, 0), Blocks.BLACK_CARPET.defaultBlockState());
 
-        // TRAP 2: Sunken Desert-Temple-Style Treasure Chamber (y = -2 down to -7)
+        // Sunken Treasure Chamber (y = -2 down to -7, solid deepslate floor — zero TNT / zero pressure plate!)
         int pitBottom = -7;
         for (int dx = -3; dx <= 3; dx++) {
             for (int dz = -3; dz <= 3; dz++) {
                 boolean outerWall = Math.abs(dx) == 3 || Math.abs(dz) == 3;
-                for (int y = -2; y >= pitBottom - 2; y--) {
+                for (int y = -2; y >= pitBottom - 1; y--) {
                     BlockPos p = center.offset(dx, y, dz);
-                    if (outerWall || y == pitBottom - 2) {
+                    if (outerWall || y == pitBottom - 1) {
                         level.setBlockAndUpdate(p, Blocks.POLISHED_DEEPSLATE.defaultBlockState());
-                    } else if (y == pitBottom - 1) {
-                        // Hidden 3x3 TNT charge directly beneath the chamber floor!
-                        if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) {
-                            level.setBlockAndUpdate(p, Blocks.TNT.defaultBlockState());
-                        } else {
-                            level.setBlockAndUpdate(p, Blocks.DEEPSLATE_BRICKS.defaultBlockState());
-                        }
                     } else if (y == pitBottom) {
-                        // Chamber floor (center is deepslate directly over TNT!)
-                        level.setBlockAndUpdate(p, Blocks.DEEPSLATE_BRICKS.defaultBlockState());
+                        level.setBlockAndUpdate(p, (dx == 0 && dz == 0)
+                                ? Blocks.CHISELED_DEEPSLATE.defaultBlockState()
+                                : Blocks.DEEPSLATE_BRICKS.defaultBlockState());
                     } else {
                         // Open shaft in middle (3x3 shaft from -2 to -4, widening to 5x5 vault room at -5..-6)
                         if (y >= -4 && (Math.abs(dx) == 2 || Math.abs(dz) == 2)) {
@@ -256,8 +221,6 @@ public final class EnclaveBuilder {
             }
         }
 
-        // The Iconic Desert-Temple Central Stone Pressure Plate directly above the TNT!
-        level.setBlockAndUpdate(center.offset(0, pitBottom + 1, 0), Blocks.STONE_PRESSURE_PLATE.defaultBlockState());
         // Dim soul torches in vault corners so the sunken treasure room looks dramatic and readable
         level.setBlockAndUpdate(center.offset(-2, pitBottom + 2, -2), Blocks.SOUL_TORCH.defaultBlockState());
         level.setBlockAndUpdate(center.offset(2, pitBottom + 2, -2), Blocks.SOUL_TORCH.defaultBlockState());
@@ -277,14 +240,6 @@ public final class EnclaveBuilder {
 
         fillHighValueVaultChests(level, northChest, southChest, westChest, eastChest, tier);
         return northChest;
-    }
-
-    private static void loadArrows(ServerLevel level, BlockPos pos, int count) {
-        BlockEntity be = level.getBlockEntity(pos);
-        if (be instanceof Container c) {
-            c.setItem(0, new ItemStack(Items.ARROW, count));
-            c.setChanged();
-        }
     }
 
     private static void fillHighValueVaultChests(ServerLevel level, BlockPos north, BlockPos south, BlockPos west, BlockPos east, int tier) {
@@ -569,11 +524,15 @@ public final class EnclaveBuilder {
         }
 
         // 3. Dedicated Inner Sanctum & Sunken Vault Chamber Guards (territory-locked, slightly weaker,
-        //    NEVER leave their treasure room — prevents Ender-Pearl lure exploits!)
-        spawnVaultGuard(level, state, center.offset(0, 0, -1), center, 5);   // Upper Sanctum Guard
+        //    NEVER leave their treasure room — 4 Upper Sanctum Guards + 2 Lower Sunken Vault Guards!)
+        spawnVaultGuard(level, state, center.offset(-2, 0, -2), center, 5); // Upper Guard 1 (NW)
+        spawnVaultGuard(level, state, center.offset(2, 0, -2), center, 5);  // Upper Guard 2 (NE)
+        spawnVaultGuard(level, state, center.offset(-2, 0, 1), center, 5);  // Upper Guard 3 (SW)
+        spawnVaultGuard(level, state, center.offset(2, 0, 1), center, 5);   // Upper Guard 4 (SE)
+
         BlockPos vaultRoomCenter = center.offset(0, -6, 0);
-        spawnVaultGuard(level, state, center.offset(-1, -6, -1), vaultRoomCenter, 4); // Sunken Vault Guard 1
-        spawnVaultGuard(level, state, center.offset(1, -6, 1), vaultRoomCenter, 4);   // Sunken Vault Guard 2
+        spawnVaultGuard(level, state, center.offset(-1, -6, -1), vaultRoomCenter, 4); // Lower Vault Guard 1
+        spawnVaultGuard(level, state, center.offset(1, -6, 1), vaultRoomCenter, 4);   // Lower Vault Guard 2
 
         // 4. Enclave Wardens guarding the 4 gateways (strict compound boundary discipline)
         int gateDist = radius - 4;
