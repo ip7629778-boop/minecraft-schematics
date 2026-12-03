@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "paleshadow:block/decoy_chest_side",
+    "up": "paleshadow:block/decoy_chest_top",
+    "down": "paleshadow:block/decoy_chest_top",
+    "north": "paleshadow:block/decoy_chest_front",
+    "south": "paleshadow:block/decoy_chest_side",
+    "east": "paleshadow:block/decoy_chest_side",
+    "west": "paleshadow:block/decoy_chest_side"
+  }
+}

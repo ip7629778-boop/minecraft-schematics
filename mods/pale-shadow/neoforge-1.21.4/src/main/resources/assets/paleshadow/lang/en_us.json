@@ -1,0 +1,18 @@
+{
+  "itemGroup.paleshadow.main": "Pale Shadow",
+  "block.paleshadow.decoy_chest": "Decoy Trap Chest",
+  "item.paleshadow.calling_card": "Calling Card",
+  "item.paleshadow.tracker_compass": "Attuned Tracker Compass",
+  "item.paleshadow.ward_lock": "Chest Ward Lock",
+  "item.paleshadow.ender_snare": "Ender Snare",
+  "item.paleshadow.pale_mask": "Pale Mask",
+  "item.paleshadow.banishment_seal": "Seal of Banishment",
+  "item.paleshadow.pale_rival_spawn_egg": "Pale Rival Spawn Egg",
+  "item.paleshadow.shadow_scout_spawn_egg": "Shadow Scout Spawn Egg",
+  "item.paleshadow.night_pilferer_spawn_egg": "Night Pilferer Spawn Egg",
+  "item.paleshadow.enclave_warden_spawn_egg": "Enclave Warden Spawn Egg",
+  "entity.paleshadow.pale_rival": "Pale Rival",
+  "entity.paleshadow.shadow_scout": "Shadow Scout",
+  "entity.paleshadow.night_pilferer": "Night Pilferer",
+  "entity.paleshadow.enclave_warden": "Enclave Warden"
+}

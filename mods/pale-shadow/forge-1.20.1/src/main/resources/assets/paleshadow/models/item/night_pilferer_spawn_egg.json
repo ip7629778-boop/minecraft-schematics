@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "paleshadow:item/night_pilferer_spawn_egg"
+  }
+}

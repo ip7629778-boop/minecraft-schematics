@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " O ",
+    "OEO",
+    " C "
+  ],
+  "key": {
+    "O": "minecraft:crying_obsidian",
+    "E": "minecraft:ender_pearl",
+    "C": "minecraft:chain"
+  },
+  "result": {
+    "id": "paleshadow:ender_snare",
+    "count": 2
+  }
+}

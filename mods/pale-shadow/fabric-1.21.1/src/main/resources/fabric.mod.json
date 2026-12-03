@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "paleshadow",
+  "version": "${version}",
+  "name": "Pale Shadow",
+  "description": "A persistent supernatural rival who stalks your world, raids your chests with real clues, adapts to your combat style, and commands a raidable dark village.",
+  "authors": [
+    "ip762"
+  ],
+  "contact": {
+    "homepage": "https://ip7629778-boop.github.io/minecraft-schematics/",
+    "sources": "https://github.com/ip7629778-boop/minecraft-schematics"
+  },
+  "license": "MIT",
+  "icon": "assets/paleshadow/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.ip762.paleshadow.PaleShadowMod"
+    ],
+    "client": [
+      "com.ip762.paleshadow.client.PaleShadowClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.9",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

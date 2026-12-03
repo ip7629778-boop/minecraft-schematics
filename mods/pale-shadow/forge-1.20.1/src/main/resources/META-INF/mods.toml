@@ -1,0 +1,26 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+
+[[mods]]
+modId="paleshadow"
+version="1.0.0"
+displayName="Pale Shadow"
+authors="ip762 Mods"
+description='''
+A persistent supernatural rival who stalks your world, raids your chests with real clues, adapts to your combat style, and commands the Hollow Enclave.
+'''
+
+[[dependencies.paleshadow]]
+modId="forge"
+mandatory=true
+versionRange="[47,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.paleshadow]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1,1.20.2)"
+ordering="NONE"
+side="BOTH"
