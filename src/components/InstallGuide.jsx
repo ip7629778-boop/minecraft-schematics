@@ -98,8 +98,8 @@ export default function InstallGuide() {
 
             <ul className="policy-list">
               <li>
-                <strong>Modpacks:</strong> MIT-licensed — include any ip762 mod in public or private
-                modpacks without asking permission.
+                <strong>License:</strong> All Rights Reserved — please download from official ip762
+                Mods, Modrinth, or CurseForge links only; no unauthorized re-uploads.
               </li>
               <li>
                 <strong>Servers:</strong> Drop the matching loader JAR into your dedicated server{' '}

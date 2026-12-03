@@ -52,7 +52,7 @@ export default function ModHero({ onNavigate }) {
             </div>
             <div className="fact-item">
               <dt>License</dt>
-              <dd>MIT · Modpack Safe</dd>
+              <dd>All Rights Reserved</dd>
             </div>
           </dl>
         </div>

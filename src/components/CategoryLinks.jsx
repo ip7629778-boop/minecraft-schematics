@@ -24,7 +24,7 @@ const ALL_CATEGORIES = [
     id: 'install',
     hash: '#/install',
     title: 'Installation Guide',
-    summary: 'Loader setup steps, copyable .minecraft/mods paths, and MIT modpack terms.',
+    summary: 'Loader setup steps, copyable .minecraft/mods paths, and server setup terms.',
   },
 ];
 

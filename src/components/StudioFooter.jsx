@@ -93,7 +93,7 @@ export default function StudioFooter({ onNavigate }) {
         </div>
 
         <div className="studio-footer__bottom">
-          <span>ip762 Mods · MIT License</span>
+          <span>ip762 Mods · All Rights Reserved</span>
           <span>
             Not an official Minecraft product · Not approved by or associated with Mojang or
             Microsoft

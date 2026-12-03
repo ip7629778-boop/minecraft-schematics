@@ -103,7 +103,7 @@ export const RELEASES = [
     loader: 'Fabric',
     minecraft: '1.21.4',
     date: '2026-12-03',
-    sha256: '82F21454C468',
+    sha256: '086890AD0354',
     downloadUrl: './downloads/pale-shadow-1.0.0+1.21.4-fabric.jar',
   },
   {
@@ -113,7 +113,7 @@ export const RELEASES = [
     loader: 'NeoForge',
     minecraft: '1.21.4',
     date: '2026-12-03',
-    sha256: 'ED0E79DB4F11',
+    sha256: 'E61BA750297E',
     downloadUrl: './downloads/pale-shadow-1.0.0+1.21.4-neoforge.jar',
   },
   {
@@ -123,7 +123,7 @@ export const RELEASES = [
     loader: 'Fabric',
     minecraft: '1.21.1',
     date: '2026-12-03',
-    sha256: 'D1C61A05346D',
+    sha256: '379470E544E2',
     downloadUrl: './downloads/pale-shadow-1.0.0+1.21.1-fabric.jar',
   },
   {
@@ -133,7 +133,7 @@ export const RELEASES = [
     loader: 'NeoForge',
     minecraft: '1.21.1',
     date: '2026-12-03',
-    sha256: '1CAC37F2C361',
+    sha256: 'BC18E7C70DC2',
     downloadUrl: './downloads/pale-shadow-1.0.0+1.21.1-neoforge.jar',
   },
   {
@@ -143,7 +143,7 @@ export const RELEASES = [
     loader: 'Fabric',
     minecraft: '1.20.1',
     date: '2026-12-03',
-    sha256: 'F2BB71F84050',
+    sha256: '9F87F2F0D2EE',
     downloadUrl: './downloads/pale-shadow-1.0.0+1.20.1-fabric.jar',
   },
   {
@@ -153,7 +153,7 @@ export const RELEASES = [
     loader: 'Forge',
     minecraft: '1.20.1',
     date: '2026-12-03',
-    sha256: '800EFA7CC6E0',
+    sha256: '5638BBDB1D90',
     downloadUrl: './downloads/pale-shadow-1.0.0+1.20.1-forge.jar',
   },
 ];
