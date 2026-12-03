@@ -34,6 +34,7 @@
 export const STUDIO_REPO_URL = 'https://github.com/ip7629778-boop/minecraft-schematics';
 export const STUDIO_RELEASES_URL = `${STUDIO_REPO_URL}/releases`;
 export const STUDIO_ISSUES_URL = `${STUDIO_REPO_URL}/issues`;
+export const STUDIO_SUPPORT_URL = 'https://www.paypal.biz/ishanpoudel887';
 
 export const LOADER_FILTERS = ['All', 'Fabric', 'NeoForge', 'Forge'];
 export const MC_VERSION_FILTERS = ['All', '1.21.5', '1.21.4', '1.21.1', '1.20.1'];

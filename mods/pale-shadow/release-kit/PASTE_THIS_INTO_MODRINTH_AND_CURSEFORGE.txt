@@ -1,0 +1,237 @@
+====================================================================
+PALE SHADOW - EASY COPY & PASTE GUIDE (MODRINTH & CURSEFORGE)
+====================================================================
+
+Open this file in Notepad.
+Follow STEP 1 to STEP 7 in order.
+Just copy the text under each box name and paste it into the website!
+
+
+====================================================================
+STEP 1: CREATE NEW PROJECT (BASIC INFO BOXES)
+====================================================================
+
+On Modrinth: Go to https://modrinth.com -> click "+" (top right) -> New Project -> Mod
+On CurseForge: Go to https://authors.curseforge.com -> Create Project -> Minecraft -> Mods
+
+--- BOX 1: Project Name / Title ---
+Pale Shadow
+
+--- BOX 2: URL / Slug ---
+pale-shadow
+
+--- BOX 3: Summary / Short Description ---
+A supernatural rival stalks you from Day 1, learns how you fight, raids your chests with real clues, and commands the Hollow Enclave.
+
+--- BOX 4: Visibility ---
+Public
+
+--- BOX 5: Project Icon (Upload Image) ---
+Choose this exact file from your computer:
+C:\Users\ip762\OneDrive\Desktop\New folder\mods\pale-shadow\release-kit\icon-512x512.png
+
+
+====================================================================
+STEP 2: DESCRIPTION BOX (BIG TEXT AREA)
+====================================================================
+Copy EVERYTHING between the START and END lines below and paste it into the Description box:
+
+-------------------- START DESCRIPTION -------------------
+# Pale Shadow
+
+Pale Shadow adds a persistent supernatural rival and an entire dark faction to your Minecraft world. Instead of spawning randomly like normal monsters, the Rival watches you from Day 1, escalates through a 7-day horror cycle, learns how you fight, launches coordinated chest heists, and builds a raidable dark village called the Hollow Enclave.
+
+## The 7-Day Escalation Cycle
+
+- Day 1 (Silent Stalking): With no warnings or chat alerts, pale figures crouch and watch from nearby cover, creeping closer before vanishing into shadow when spotted.
+- Days 2 to 4 (Scare-Punches & Creeping): Sudden non-lethal ambush punches and unsettling close encounters ramp up the tension.
+- Day 4 (Hollow Enclave Generates): A sprawling dark village appears 460-780 blocks from your base, complete with cottages, outer farms, 4 descendable watchtowers with bow-wielding Shadow Scouts, 5 patrolling Pale Shadows, gate Wardens, and a guarded two-level Vault Sanctum (4 upper guards + 2 lower vault guards).
+- Days 5 to 6.5 (Challenging Phase): Your Rival steps out for hit-and-run PvP skirmishes, learning your combat habits (shield blocking, bow spam, melee pressure) and adapting to counter you.
+- Day 7+ (Coordinated Heists): Raiders breach doors (wood, copper, or iron) to steal 1-3 valuable stacks from unprotected chests without ever breaking your house. When you are nearby, 2 raiders arrive together: your Rival distracts you in combat while a Night Pilferer slips inside to loot your chests and leave a cheeky Looted Note plus a dark-ash escape trail leading back to the Hollow Enclave.
+
+Every stolen item is stored safely inside the Enclave's Vault Sanctum until you raid the village and take it back.
+
+## 4-Tier Boss Progression
+
+Defeating your Rival gives you a 3.5-day breather to loot the Hollow Enclave and upgrade your gear before a stronger generation rises:
+1. Tier 1 (Wood): Wooden Sword, no shield - fast starter rival.
+2. Tier 2 (Iron): Iron gear + Shield, smarter strafing and healing behind cover.
+3. Tier 3 (Diamond): Diamond gear + Shield, smoke-bomb evasions, Ender-Pearl flanking.
+4. Tier 4 (Netherite): Endgame Netherite rival with high-tier boss drops and adaptive PvP AI.
+
+Want to end the Rival bloodline permanently? Craft the Banishment Seal using the Pale Mask dropped by your Rival.
+
+## New Entities
+
+- Pale Rival: Named supernatural boss with adaptive PvP AI, shield blocking, healing, and pearl/smoke mobility.
+- Shadow Scout: Silent stalker; on Enclave watchtowers, shoots warning arrows when you approach and swaps to an Iron Sword to climb down and fight if you enter the compound.
+- Night Pilferer: Fast stealth thief that breaches doors, snatches dropped valuables and chest loot, and teams up with the Rival during heists.
+- Enclave Warden: Heavy armored guard patrolling the four gateways of the Hollow Enclave.
+
+## Craftable Counterplay Items
+
+- Tracker Compass (Compass + Calling Card): Sends a soul-flame trail showing exact direction and distance to the Hollow Enclave.
+- Chest Ward Lock (Amethyst Shard + Iron Ingots + Chain): Right-click any chest or barrel to seal it against heists.
+- Decoy Trap Chest (Iron + Redstone + Glow Ink Sac + Chest + Tripwire Hook): Baits raiders, gives them Glowing + Slowness, and sounds an alarm.
+- Ender Snare (Crying Obsidian + Ender Pearl + Chain): Blocks the Pale Rival from Ender-Pearling away within 24 blocks for 60 seconds.
+- Banishment Seal (Obsidian + Soul Lanterns + Amethyst + Pale Mask): Permanently banishes the Pale Shadow bloodline (reversible with /paleshadow reset).
+
+## Testing & Admin Commands
+
+- /paleshadow status - Check current Rival, Tier, Cycle Day, and Hollow Enclave location
+- /paleshadow stalk | scare | challenge | ambush | heist - Trigger events manually
+- /paleshadow enclave [1..4] - Generate a Tier 1 to 4 Hollow Enclave nearby
+- /paleshadow testhouse - Build a starter house with maxed test gear
+- /paleshadow banish | reset - Banish or reset the campaign
+
+## Supported Versions & Loaders
+
+- Minecraft 1.21.4: Fabric (requires Fabric API) and NeoForge
+- Minecraft 1.21.1: Fabric (requires Fabric API) and NeoForge
+- Minecraft 1.20.1: Fabric (requires Fabric API) and Forge
+- Works on both Singleplayer and Dedicated Multiplayer Servers.
+-------------------- END DESCRIPTION --------------------
+
+
+====================================================================
+STEP 3: TAGS / CATEGORIES / LICENSE / LINKS (SETTINGS PAGE)
+====================================================================
+
+--- Categories (Check these boxes) ---
+On Modrinth:
+  [x] Mobs
+  [x] Adventure
+  [x] Combat
+  [x] Horror
+
+On CurseForge:
+  [x] Mobs
+  [x] Adventure and RPG
+  [x] World Gen
+
+--- Environment / Client & Server Side ---
+Client: Required
+Server: Required
+
+--- License ---
+MIT License (select "MIT" from dropdown)
+
+--- External Links (Optional but looks super professional) ---
+Source Code URL:
+https://github.com/ip7629778-boop/minecraft-schematics/tree/main/mods/pale-shadow
+
+Issues / Bug Tracker URL:
+https://github.com/ip7629778-boop/minecraft-schematics/issues
+
+Website URL:
+https://ip7629778-boop.github.io/minecraft-schematics/
+
+
+====================================================================
+STEP 4: GALLERY / SCREENSHOTS TAB
+====================================================================
+
+1. Upload this banner image first (and check "Featured Image" if asked):
+   C:\Users\ip762\OneDrive\Desktop\New folder\mods\pale-shadow\release-kit\banner-1280x640.png
+   Title: Pale Shadow Overview Banner
+
+2. (Recommended) Take 2 or 3 screenshots in Minecraft (press F2) and upload them too:
+   Your Minecraft screenshots are saved in:
+   C:\Users\ip762\AppData\Roaming\.minecraft\screenshots\
+
+
+====================================================================
+STEP 5: UPLOAD YOUR 6 MOD FILES (VERSIONS / FILES TAB)
+====================================================================
+
+All 6 files are inside this exact folder:
+C:\Users\ip762\OneDrive\Desktop\New folder\public\downloads\
+
+On Modrinth: Click "Versions" -> "Create a version" (do this 6 times, once per file).
+On CurseForge: Click "Files" -> "Upload File" (do this 6 times, once per file).
+
+For EVERY upload, choose:
+- Release Channel / Type: Release
+- Changelog: Copy & paste the text below:
+
+-------------------- START CHANGELOG --------------------
+Pale Shadow v1.0.0 - Initial Release
+- Added 4 faction entities: Pale Rival, Shadow Scout, Night Pilferer, Enclave Warden.
+- Added 7-day horror cycle (Day 1 silent stalking, Days 2-4 scare-punches, Day 4 Hollow Enclave, Days 5-6.5 PvP challenges, Day 7+ 2-entity coordinated heists).
+- Added 4-tier Rival progression (Wood -> Iron -> Diamond -> Netherite) with adaptive combat AI and 3.5-day breather windows.
+- Added double-size Hollow Enclave dark village with descendable bow watchtowers, farms, and a guarded two-level Vault Sanctum (4 upper + 2 lower Vault Guards).
+- Added craftable counterplay tools: Tracker Compass, Chest Ward Lock, Decoy Trap Chest, Ender Snare, and Banishment Seal.
+-------------------- END CHANGELOG --------------------
+
+Now upload each of the 6 files with these exact settings:
+
+FILE 1:
+  File:            pale-shadow-1.0.0+1.21.4-fabric.jar
+  Version Title:   Pale Shadow 1.0.0 (Fabric 1.21.4)
+  Version Number:  1.0.0+1.21.4-fabric
+  Loader:          Fabric
+  Game Version:    1.21.4
+  Dependencies:    Fabric API -> Required
+
+FILE 2:
+  File:            pale-shadow-1.0.0+1.21.4-neoforge.jar
+  Version Title:   Pale Shadow 1.0.0 (NeoForge 1.21.4)
+  Version Number:  1.0.0+1.21.4-neoforge
+  Loader:          NeoForge
+  Game Version:    1.21.4
+  Dependencies:    (leave empty / none)
+
+FILE 3:
+  File:            pale-shadow-1.0.0+1.21.1-fabric.jar
+  Version Title:   Pale Shadow 1.0.0 (Fabric 1.21.1)
+  Version Number:  1.0.0+1.21.1-fabric
+  Loader:          Fabric
+  Game Version:    1.21.1
+  Dependencies:    Fabric API -> Required
+
+FILE 4:
+  File:            pale-shadow-1.0.0+1.21.1-neoforge.jar
+  Version Title:   Pale Shadow 1.0.0 (NeoForge 1.21.1)
+  Version Number:  1.0.0+1.21.1-neoforge
+  Loader:          NeoForge
+  Game Version:    1.21.1
+  Dependencies:    (leave empty / none)
+
+FILE 5:
+  File:            pale-shadow-1.0.0+1.20.1-fabric.jar
+  Version Title:   Pale Shadow 1.0.0 (Fabric 1.20.1)
+  Version Number:  1.0.0+1.20.1-fabric
+  Loader:          Fabric
+  Game Version:    1.20.1
+  Dependencies:    Fabric API -> Required
+
+FILE 6:
+  File:            pale-shadow-1.0.0+1.20.1-forge.jar
+  Version Title:   Pale Shadow 1.0.0 (Forge 1.20.1)
+  Version Number:  1.0.0+1.20.1-forge
+  Loader:          Forge
+  Game Version:    1.20.1
+  Dependencies:    (leave empty / none)
+
+
+====================================================================
+STEP 6: SUBMIT FOR REVIEW
+====================================================================
+
+- On Modrinth: Click the green "Submit for review" button at the top of your project page.
+  (Modrinth moderators usually approve it in 1 to 3 days.)
+- On CurseForge: Once your first file is uploaded, CurseForge automatically reviews it
+  (usually approved within a few hours to 1 day).
+
+
+====================================================================
+STEP 7: TURN ON MONEY / PAYOUTS (AFTER APPROVAL)
+====================================================================
+
+- On Modrinth:
+  Click your profile icon -> Dashboard -> Revenue / Payouts -> Enable Monetization.
+  You earn money automatically from downloads and can withdraw to PayPal / Bank / Gift Card.
+
+- On CurseForge:
+  Go to Project Settings -> Rewards Program -> make sure Rewards is turned ON.
+  You earn Reward Points from every download and can cash them out to PayPal / Payoneer.

@@ -1,5 +1,5 @@
 import React from 'react';
-import { STUDIO_REPO_URL, STUDIO_RELEASES_URL, STUDIO_ISSUES_URL } from '../data/mods';
+import { STUDIO_REPO_URL, STUDIO_RELEASES_URL, STUDIO_ISSUES_URL, STUDIO_SUPPORT_URL } from '../data/mods';
 import { IconArrowUpRight } from './Icons';
 
 const FOOTER_VIEWS = [
@@ -74,6 +74,17 @@ export default function StudioFooter({ onNavigate }) {
                   style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                 >
                   <span>Report a bug</span>
+                  <IconArrowUpRight />
+                </a>
+              </li>
+              <li>
+                <a
+                  href={STUDIO_SUPPORT_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                >
+                  <span>Support via PayPal</span>
                   <IconArrowUpRight />
                 </a>
               </li>
